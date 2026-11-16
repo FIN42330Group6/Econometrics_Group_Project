@@ -32,6 +32,3 @@ print(rets.describe())
 # Save so the whole group uses the identical dataset
 px.to_csv("prices.csv")
 rets.to_csv("log_returns.csv")
-
-print("Hello World")
-
