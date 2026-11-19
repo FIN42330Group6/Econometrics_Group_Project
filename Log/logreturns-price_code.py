@@ -1,7 +1,9 @@
 # Data for Econometrics Group Project
+
 import yfinance as yf
 import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
 
 tickers = ["ALB", "SPY", "HG=F", "^VIX"]
 
@@ -14,7 +16,7 @@ px = yf.download(
     progress=False,
 )["Close"]
 
-px = px[tickers]                 # yfinance sorts columns alphabetically; restore order
+px = px[tickers]               # yfinance sorts columns alphabetically; restore order
 px = px.dropna()                 # keep only days where all series exist
 
 assets = ["ALB", "SPY", "HG=F"]
@@ -24,11 +26,29 @@ rets["VIX"] = px["^VIX"]                                 # VIX as a level
 # or, for the daily change instead of the level:
 # rets["dVIX"] = px["^VIX"].diff()
 
-rets = rets.dropna()
+names = {"ALB" : "Albemarle Corp", "SPY" : "S&P 500", "HG=F" : "Copper Futures"}
+rets = rets.rename(columns = names).dropna()
 
+print(px.head())
 print(px.tail())
 print(rets.describe())
 
 # Save so the whole group uses the identical dataset
 px.to_csv("prices.csv")
 rets.to_csv("log_returns.csv")
+
+print(px.corr())                # Calculating the correlation among the assets
+
+# Histogram for Albemarle Corp
+plt.hist(rets["Albemarle Corp"], label = "Albemarle Corp", color = "green")
+plt.legend()
+plt.xlabel("Returns")
+plt.savefig("Albemarle Corp Distribution")
+plt.show()
+
+# Histogram for S&P500
+plt.hist(rets["S&P 500"], label = "S&P 500", color= "lightblue")
+plt.legend()
+plt.xlabel("Returns")
+plt.savefig("S&P 500 Distribution")
+plt.show()
