@@ -37,7 +37,7 @@ print(rets.describe())
 px.to_csv("prices.csv")
 rets.to_csv("log_returns.csv")
 
-print(px.corr())                # Calculating the correlation among the assets
+print(rets.corr())                # Calculating the correlation among the assets
 
 # Histogram for Albemarle Corp
 plt.hist(rets["Albemarle Corp"], label = "Albemarle Corp", color = "green")
@@ -52,3 +52,4 @@ plt.legend()
 plt.xlabel("Returns")
 plt.savefig("S&P 500 Distribution")
 plt.show()
+
