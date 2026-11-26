@@ -42,7 +42,7 @@ rets.to_csv("log_returns.csv")
 print(rets.corr())                # Calculating the correlation among the assets
 
 # Histograms of the log returns 
-colors = {"Albemarle Corp": "green", "S&P 500": "lightblue"}
+colors = {"Albemarle Corp": "green", "S&P 500": "lightblue", "Copper Futures": "orange"}
 for asset, color in colors.items():
     plt.figure()
     plt.hist(rets[asset], bins=50, label=asset, color=color)
@@ -62,30 +62,14 @@ for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
  
 
 # Assets Stationarity
+print("\nAssets Stationarity")
+for ticker, asset in names.items():          
+    for label, series in [("price", px[ticker]), ("return", rets[asset])]:
+        result = adfuller(series, result_object=False)
+        print(f"\n{asset} {label} Stationarity")
+        print('ADF Statistic: %f' % result[0])
+        print('p-value: %f' % result[1])
+        print('Critical Values:')
+        for key, value in result[4].items():
+            print('\t%s: %.3f' % (key, value))
 
-# Albemarle Corp Stationarity 
-result_ALB = adfuller(px["ALB"])
-print('ADF Statistic: %f' % result_ALB[0])
-print('p-value: %f' % result_ALB[1])
-print('Critical Values:')
-
-for key, value in result_ALB[4].items():
-    print('\t%s: %.3f' % (key, value))
-
-# S&P500 Stationarity
-result_SPY = adfuller(px["SPY"])
-print('ADF Statistic: %f' % result_SPY[0])
-print('p-value: %f' % result_SPY[1])
-print('Critical Values:')
-
-for key, value in result_SPY[4].items():
-    print('\t%s: %.3f' % (key, value))
-
-# Copper Futures Stationarity
-result_HG = adfuller(px["HG=F"])
-print('ADF Statistic: %f' % result_HG[0])
-print('p-value: %f' % result_HG[1])
-print('Critical Values:')
-
-for key, value in result_HG[4].items():
-    print('\t%s: %.3f' % (key, value))
