@@ -41,11 +41,12 @@ print(px.tail())
 print(rets.describe())
 
 # Price over time graph
-px.plot(subplots=True, layout=(3,2), figsize=(11,7), sharex=True, legend=True,
+px.plot(subplots=True, layout=(2,2), figsize=(11,7), sharex=True, legend=True,
         title="Prices over time") # All the graph into one png
 plt.tight_layout()
-plt.show()
 plt.savefig("charts/Price over time") 
+plt.show()
+
 
 # Save so the whole group uses the identical dataset
 px.to_csv("csv/prices.csv")
@@ -60,9 +61,8 @@ for asset, color in colors.items():
     plt.hist(rets[asset], bins=50, label=asset, color=color)
     plt.legend()
     plt.xlabel("Returns (%)")
-    plt.savefig(f"{asset} Distribution")
+    plt.savefig(f"charts/{asset} Distribution")
     plt.show()
-    plt.savefig(f"charts/{asset}")
 
 # Jarque-Bera Statistic (JB stat, p-value, skewness, kurtosis)
 for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
@@ -80,12 +80,13 @@ for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
 
 # Assets Stationarity, both for prices and returns
 print("\nAssets Stationarity")
-for ticker, asset in names.items():          
-    for label, series in [("price", px[ticker]), ("return", rets[asset])]:
-        result = adfuller(series, result_object=False)
+for asset in names.values():
+    for label, series, reg in [("price", px[asset], "ct"),
+                               ("return", rets[asset], "c")]:
+        result = adfuller(series, regression=reg, autolag="AIC")
         print(f"\n{asset} {label} Stationarity")
-        print('ADF Statistic: %f' % result[0])
-        print('p-value: %f' % result[1])
-        print('Critical Values:')
+        print("ADF Statistic: %f" % result[0])
+        print("p-value: %f" % result[1])
+        print("Critical Values:")
         for key, value in result[4].items():
-            print('\t%s: %.3f' % (key, value))
+            print("\t%s: %.3f" % (key, value))
