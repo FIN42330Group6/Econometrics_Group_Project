@@ -36,6 +36,13 @@ names = {"ALB" : "Albemarle Corp", "SPY" : "S&P 500", "HG=F" : "Copper Futures"}
 px = px.rename(columns = names).dropna() 
 rets = rets.rename(columns = names).dropna()
 
+# Price over time graph
+px.plot(subplots=True, layout=(3,2), figsize=(11,7), sharex=True, legend=True,
+        title="Prices over time")
+plt.tight_layout()
+plt.show()
+plt.savefig("charts/Price over time") 
+
 print(px.head())
 print(px.tail())
 print(rets.describe())
