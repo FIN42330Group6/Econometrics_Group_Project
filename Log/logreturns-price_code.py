@@ -47,6 +47,16 @@ plt.tight_layout()
 plt.savefig("charts/Price over time") 
 plt.show()
 
+# Returns over time graph 
+plt.figure(figsize=(11,7))
+for col in rets.columns:
+    plt.plot(rets.index, rets[col], label=col, linewidth=0.8)
+plt.xlabel('Date')
+plt.title('Returns over time')
+plt.legend()
+plt.tight_layout()
+plt.savefig("charts/Returns over time")
+plt.show()
 
 # Save so the whole group uses the identical dataset
 px.to_csv("csv/prices.csv")
