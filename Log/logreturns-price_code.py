@@ -59,6 +59,10 @@ for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
     print(f"p-value: {jb_pvalue:.4f}")
     print(f"Skewness: {skewness:.4f}")
     print(f"Kurtosis: {kurtosis:.4f}")
+    if jb_pvalue < 0.05:
+        print("Reject H0: returns are not normally distributed")
+    else:
+        print("Fail to reject H0: no evidence against normality")
  
 
 # Assets Stationarity
@@ -72,4 +76,3 @@ for ticker, asset in names.items():
         print('Critical Values:')
         for key, value in result[4].items():
             print('\t%s: %.3f' % (key, value))
-
