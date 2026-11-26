@@ -41,19 +41,15 @@ rets.to_csv("log_returns.csv")
 
 print(rets.corr())                # Calculating the correlation among the assets
 
-# Histogram for Albemarle Corp
-plt.hist(rets["Albemarle Corp"], label = "Albemarle Corp", color = "green")
-plt.legend()
-plt.xlabel("Returns")
-plt.savefig("Albemarle Corp Distribution")
-plt.show()
-
-# Histogram for S&P500
-plt.hist(rets["S&P 500"], label = "S&P 500", color= "lightblue")
-plt.legend()
-plt.xlabel("Returns")
-plt.savefig("S&P 500 Distribution")
-plt.show()
+# Histograms of the log returns 
+colors = {"Albemarle Corp": "green", "S&P 500": "lightblue"}
+for asset, color in colors.items():
+    plt.figure()
+    plt.hist(rets[asset], bins=50, label=asset, color=color)
+    plt.legend()
+    plt.xlabel("Returns (%)")
+    plt.savefig(f"{asset} Distribution")
+    plt.show()
 
 # Jarque-Bera Statistic (JB stat, p-value, skewness, kurtosis)
 for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
@@ -63,8 +59,7 @@ for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
     print(f"p-value: {jb_pvalue:.4f}")
     print(f"Skewness: {skewness:.4f}")
     print(f"Kurtosis: {kurtosis:.4f}")
-    
-
+ 
 
 # Assets Stationarity
 
@@ -88,7 +83,7 @@ for key, value in result_SPY[4].items():
 
 # Copper Futures Stationarity
 result_HG = adfuller(px["HG=F"])
-print('ADF Statistic: %f' % result_HS[0])
+print('ADF Statistic: %f' % result_HG[0])
 print('p-value: %f' % result_HG[1])
 print('Critical Values:')
 
