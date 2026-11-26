@@ -8,8 +8,10 @@ import matplotlib.pyplot as plt
 from statsmodels.stats.stattools import jarque_bera
 from statsmodels.tsa.stattools import adfuller
 
+# All files into the csv folder
+os.makedirs("csv", exist_ok = True)
 # All graphs into the charts folder
-os.makedirs("charts", exist_ok=True)
+os.makedirs("charts", exist_ok = True)
 
 tickers = ["ALB", "SPY", "HG=F", "^VIX"]
 
@@ -38,8 +40,8 @@ print(px.tail())
 print(rets.describe())
 
 # Save so the whole group uses the identical dataset
-px.to_csv("prices.csv")
-rets.to_csv("log_returns.csv")
+px.to_csv("csv/prices.csv")
+rets.to_csv("csv/log_returns.csv")
 
 print(rets.corr())                # Calculating the correlation among the assets
 
@@ -68,7 +70,7 @@ for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
         print("Fail to reject H0: no evidence against normality")
  
 
-# Assets Stationarity
+# Assets Stationarity, both for prices and returns
 print("\nAssets Stationarity")
 for ticker, asset in names.items():          
     for label, series in [("price", px[ticker]), ("return", rets[asset])]:
