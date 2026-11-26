@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from statsmodels.stats.stattools import jarque_bera
+from statsmodels.tsa.stattools import adfuller
 
 tickers = ["ALB", "SPY", "HG=F", "^VIX"]
 
@@ -62,4 +63,34 @@ for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
     print(f"p-value: {jb_pvalue:.4f}")
     print(f"Skewness: {skewness:.4f}")
     print(f"Kurtosis: {kurtosis:.4f}")
+    
 
+
+# Assets Stationarity
+
+# Albemarle Corp Stationarity 
+result_ALB = adfuller(px["ALB"])
+print('ADF Statistic: %f' % result_ALB[0])
+print('p-value: %f' % result_ALB[1])
+print('Critical Values:')
+
+for key, value in result_ALB[4].items():
+    print('\t%s: %.3f' % (key, value))
+
+# S&P500 Stationarity
+result_SPY = adfuller(px["SPY"])
+print('ADF Statistic: %f' % result_SPY[0])
+print('p-value: %f' % result_SPY[1])
+print('Critical Values:')
+
+for key, value in result_SPY[4].items():
+    print('\t%s: %.3f' % (key, value))
+
+# Copper Futures Stationarity
+result_HG = adfuller(px["HG=F"])
+print('ADF Statistic: %f' % result_HS[0])
+print('p-value: %f' % result_HG[1])
+print('Critical Values:')
+
+for key, value in result_HG[4].items():
+    print('\t%s: %.3f' % (key, value))
