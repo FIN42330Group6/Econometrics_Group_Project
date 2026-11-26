@@ -33,6 +33,7 @@ rets = 100 * np.log(px[assets] / px[assets].shift(1))   # log returns for the as
 rets["VIX"] = px["^VIX"].diff(1)                                 # VIX daily change
 
 names = {"ALB" : "Albemarle Corp", "SPY" : "S&P 500", "HG=F" : "Copper Futures"}
+px = px.rename(columns = names).dropna() 
 rets = rets.rename(columns = names).dropna()
 
 print(px.head())
