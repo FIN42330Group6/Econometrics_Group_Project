@@ -4,6 +4,7 @@ import yfinance as yf
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+from statsmodels.stats.stattools import jarque_bera
 
 tickers = ["ALB", "SPY", "HG=F", "^VIX"]
 
@@ -52,4 +53,13 @@ plt.legend()
 plt.xlabel("Returns")
 plt.savefig("S&P 500 Distribution")
 plt.show()
+
+# Jarque-Bera Statistic (JB stat, p-value, skewness, kurtosis)
+for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
+    jb_stat, jb_pvalue, skewness, kurtosis = jarque_bera(rets[asset])
+    print(f"\nJarque-Bera test: {asset}")
+    print(f"Jarque-Bera statistic: {jb_stat:.4f}")
+    print(f"p-value: {jb_pvalue:.4f}")
+    print(f"Skewness: {skewness:.4f}")
+    print(f"Kurtosis: {kurtosis:.4f}")
 
