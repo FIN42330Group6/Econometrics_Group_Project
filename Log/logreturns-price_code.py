@@ -19,8 +19,8 @@ tickers = ["ALB", "SPY", "HG=F", "^VIX"]
 # Delete this file to force a fresh download.
 raw_prices = "csv/raw_prices.csv"
 
-if os.path.exists(raw_prices):
-    px = pd.read_csv(raw_prices, index_col=0, parse_dates=True)
+if os.path.exists(raw_prices):   # Using this command to read raw_prices doc instead downlading from yf
+    px = pd.read_csv(raw_prices, index_col=0, parse_dates=True) 
     print(f"Loaded frozen data from {raw_prices}")
 else:
     px = yf.download(
