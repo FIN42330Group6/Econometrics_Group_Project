@@ -15,16 +15,26 @@ os.makedirs("charts", exist_ok = True)
 
 tickers = ["ALB", "SPY", "HG=F", "^VIX"]
 
-px = yf.download(
-    tickers,
-    start="2016-01-01",
-    # 'end' is exclusive, so this includes Oct 31
-    end="2026-11-01",
-    auto_adjust=True,
-    progress=False,
-)["Close"]
+# Frozen snapshot of the Yahoo download: downloaded once, then always read from disk.
+# Delete this file to force a fresh download.
+raw_prices = "csv/raw_prices.csv"
 
-px = px[tickers]               # yfinance sorts columns alphabetically; restore order
+if os.path.exists(raw_prices):
+    px = pd.read_csv(raw_prices, index_col=0, parse_dates=True)
+    print(f"Loaded frozen data from {raw_prices}")
+else:
+    px = yf.download(
+        tickers,
+        start="2016-01-01",
+        # 'end' is exclusive, so this includes Oct 31
+        end="2026-11-01",
+        auto_adjust=True,
+        progress=False,
+    )["Close"]
+    px = px[tickers]           # yfinance sorts columns alphabetically; restore order
+    px.to_csv(raw_prices)
+    print(f"Downloaded data from Yahoo Finance and saved to {raw_prices}")
+
 px = px.dropna()                 # keep only days where all series exist
 
 assets = ["ALB", "SPY", "HG=F"]
@@ -32,7 +42,7 @@ assets = ["ALB", "SPY", "HG=F"]
 rets = 100 * np.log(px[assets] / px[assets].shift(1))   # log returns for the assets
 rets["VIX"] = px["^VIX"].diff(1)                                 # VIX daily change
 
-names = {"ALB" : "Albemarle Corp", "SPY" : "S&P 500", "HG=F" : "Copper Futures"}
+names = {"ALB" : "Albemarle Corp", "SPY" : "S&P 500", "HG=F" : "Copper Futures", "^VIX" : "VIX"}
 px = px.rename(columns = names).dropna() 
 rets = rets.rename(columns = names).dropna()
 
@@ -86,7 +96,6 @@ for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
         print("Reject H0: returns are not normally distributed")
     else:
         print("Fail to reject H0: no evidence against normality")
- 
 
 # Assets Stationarity, both for prices and returns
 print("\nAssets Stationarity")
