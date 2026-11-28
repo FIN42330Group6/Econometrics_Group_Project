@@ -46,21 +46,29 @@ names = {"ALB" : "Albemarle Corp", "SPY" : "S&P 500", "HG=F" : "Copper Futures",
 px = px.rename(columns = names).dropna() 
 rets = rets.rename(columns = names).dropna()
 
+# One colour per series, used in every chart
+colors = {"Albemarle Corp": "tab:blue", "S&P 500": "tab:orange",
+          "Copper Futures": "tab:green", "VIX": "tab:red"}
+
 print(px.head())
 print(px.tail())
 print(rets.describe())
 
 # Price over time graph
-px.plot(subplots=True, layout=(2,2), figsize=(11,7), sharex=True, legend=True,
-        title="Prices over time") # All the graph into one png
-plt.tight_layout()
-plt.savefig("charts/Price over time") 
-plt.show()
+for col in px.columns:           # one png per series
+    plt.figure(figsize=(11,7))
+    plt.plot(px.index, px[col], color=colors[col], linewidth=0.8)
+    plt.title(f"{col} price over time")
+    plt.xlabel("Date")
+    plt.ylabel("Price")
+    plt.tight_layout()
+    plt.savefig(f"charts/{col} price over time")
+    plt.show()
 
 # Returns over time graph 
 plt.figure(figsize=(11,7))
 for col in rets.columns:
-    plt.plot(rets.index, rets[col], label=col, linewidth=0.8)
+    plt.plot(rets.index, rets[col], label=col, color=colors[col], linewidth=0.8)
 plt.xlabel('Date')
 plt.title('Returns over time')
 plt.legend()
@@ -75,10 +83,9 @@ rets.to_csv("csv/log_returns.csv")
 print(rets.corr())                # Calculating the correlation among the assets
 
 # Histograms of the log returns 
-colors = {"Albemarle Corp": "green", "S&P 500": "lightblue", "Copper Futures": "orange"}
-for asset, color in colors.items():
+for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
     plt.figure()
-    plt.hist(rets[asset], bins=50, label=asset, color=color)
+    plt.hist(rets[asset], bins=50, label=asset, color=colors[asset])
     plt.legend()
     plt.xlabel("Returns (%)")
     plt.savefig(f"charts/{asset} Distribution")
