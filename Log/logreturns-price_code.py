@@ -80,7 +80,20 @@ plt.show()
 px.to_csv("csv/prices.csv")
 rets.to_csv("csv/log_returns.csv")
 
-print(rets.corr())                # Calculating the correlation among the assets
+corr = rets.corr()                # Calculating the correlation among the assets
+
+fig, ax = plt.subplots(figsize=(5.5, 4.5)) # Correlation Heatmap
+im = ax.imshow(corr, cmap="RdBu_r", vmin=-1, vmax=1)
+ax.set_xticks(range(len(corr)), corr.columns)
+ax.set_yticks(range(len(corr)), corr.index)
+for i in range(len(corr)):
+    for j in range(len(corr)):
+        ax.text(j, i, f"{corr.iloc[i, j]:.2f}", ha="center", va="center")
+fig.colorbar(im)
+ax.set_title("Correlation of daily returns")
+plt.savefig("charts/Correlation Heatmap")
+plt.show()
+
 
 # Histograms of the log returns 
 for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
