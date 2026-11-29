@@ -1,58 +1,42 @@
-# Data for Econometrics Group Project
+# Econometrics Group Project
 
 import os
-import yfinance as yf
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from statsmodels.stats.stattools import jarque_bera
 from statsmodels.tsa.stattools import adfuller
 
+# Paths relative to the project folder (works no matter where the script is run from)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CSV_DIR = os.path.join(ROOT, "csv")
+CHART_DIR = os.path.join(ROOT, "charts")
+
 # All files into the csv folder
-os.makedirs("csv", exist_ok = True)
+os.makedirs(CSV_DIR, exist_ok = True)
 # All graphs into the charts folder
-os.makedirs("charts", exist_ok = True)
+os.makedirs(CHART_DIR, exist_ok = True)
+
+prices_file = os.path.join(CSV_DIR, "prices.csv")
+log_returns = os.path.join(CSV_DIR, "log_returns.csv")
+
+# Build the datasets with Data_Source.py if they don't exist yet
+if not (os.path.exists(prices_file) and os.path.exists(log_returns)):
+    import runpy
+    runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Data_Source.py"))
+
+# Columns are already renamed (Albemarle Corp, S&P 500, Copper Futures, VIX)
+px = pd.read_csv(prices_file, index_col=0, parse_dates=True)
+rets = pd.read_csv(log_returns, index_col=0, parse_dates=True)
 
 tickers = ["ALB", "SPY", "HG=F", "^VIX"]
-
-# Frozen snapshot of the Yahoo download: downloaded once, then always read from disk.
-# Delete this file to force a fresh download.
-raw_prices = "csv/raw_prices.csv"
-
-if os.path.exists(raw_prices):   # Using this command to read raw_prices doc instead downlading from yf
-    px = pd.read_csv(raw_prices, index_col=0, parse_dates=True) 
-    print(f"Loaded frozen data from {raw_prices}")
-else:
-    px = yf.download(
-        tickers,
-        start="2016-01-01",
-        # 'end' is exclusive, so this includes Oct 31
-        end="2026-11-01",
-        auto_adjust=True,
-        progress=False,
-    )["Close"]
-    px = px[tickers]           # yfinance sorts columns alphabetically; restore order
-    px.to_csv(raw_prices)
-    print(f"Downloaded data from Yahoo Finance and saved to {raw_prices}")
-
-px = px.dropna()                 # keep only days where all series exist
-
 assets = ["ALB", "SPY", "HG=F"]
-
-rets = 100 * np.log(px[assets] / px[assets].shift(1))   # log returns for the assets
-rets["VIX"] = px["^VIX"].diff(1)                                 # VIX daily change
-
 names = {"ALB" : "Albemarle Corp", "SPY" : "S&P 500", "HG=F" : "Copper Futures", "^VIX" : "VIX"}
-px = px.rename(columns = names).dropna() 
-rets = rets.rename(columns = names).dropna()
+
 
 # One colour per series, used in every chart
 colors = {"Albemarle Corp": "tab:blue", "S&P 500": "tab:orange",
           "Copper Futures": "tab:green", "VIX": "tab:red"}
-
-print(px.head())
-print(px.tail())
-print(rets.describe())
 
 # Price over time graph
 for col in px.columns:           # one png per series
@@ -62,7 +46,7 @@ for col in px.columns:           # one png per series
     plt.xlabel("Date")
     plt.ylabel("Price")
     plt.tight_layout()
-    plt.savefig(f"charts/{col} price over time")
+    plt.savefig(f"{CHART_DIR}/{col} price over time")
     plt.show()
 
 # Returns over time graph 
@@ -73,12 +57,8 @@ plt.xlabel('Date')
 plt.title('Returns over time')
 plt.legend()
 plt.tight_layout()
-plt.savefig("charts/Returns over time")
+plt.savefig(f"{CHART_DIR}/Returns over time")
 plt.show()
-
-# Save so the whole group uses the identical dataset
-px.to_csv("csv/prices.csv")
-rets.to_csv("csv/log_returns.csv")
 
 corr = rets.corr()                # Calculating the correlation among the assets
 
@@ -91,17 +71,17 @@ for i in range(len(corr)):
         ax.text(j, i, f"{corr.iloc[i, j]:.2f}", ha="center", va="center")
 fig.colorbar(im)
 ax.set_title("Correlation of daily returns")
-plt.savefig("charts/Correlation Heatmap")
+plt.savefig(f"{CHART_DIR}/Correlation Heatmap")
 plt.show()
 
 
 # Histograms of the log returns 
 for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
     plt.figure()
-    plt.hist(rets[asset], bins=50, label=asset, color=colors[asset])
+    plt.hist(rets[asset], bins=60, label=asset, color=colors[asset])
     plt.legend()
     plt.xlabel("Returns (%)")
-    plt.savefig(f"charts/{asset} Distribution")
+    plt.savefig(f"{CHART_DIR}/{asset} Distribution")
     plt.show()
 
 # Jarque-Bera Statistic (JB stat, p-value, skewness, kurtosis)
