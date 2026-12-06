@@ -24,10 +24,39 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSV_DIR = os.path.join(ROOT, "csv")
 CHART_DIR = os.path.join(ROOT, "charts")
 
-# All files into the csv folder
-os.makedirs(CSV_DIR, exist_ok = True)
-# All graphs into the charts folder
-os.makedirs(CHART_DIR, exist_ok = True)
+os.makedirs(CSV_DIR, exist_ok = True) # All files into the csv folder
+os.makedirs(CHART_DIR, exist_ok = True) # All graphs into the charts folder
 log_returns = os.path.join(CSV_DIR, "log_returns.csv")
 
+prices_file = os.path.join(CSV_DIR, "prices.csv")
+log_returns = os.path.join(CSV_DIR, "log_returns.csv")
 
+if not (os.path.exists(prices_file) and os.path.exists(log_returns)):
+    runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Data_Source.py"), run_name = "__main__")
+
+rets = pd.read_csv(log_returns, index_col=0, parse_dates=True).sort_index() #import log returns dataset
+
+
+## Define model variables
+TARGET = "Albemarle Corp" #dependent variable
+REGRESSORS = ["S&P 500", "Copper Futures", "VIX"] #explanatory variables
+VARIABLES = ["SPY_Lag", "Copper_Lag", "VIX_Lag"] #lagged explanatory variables
+
+def prepare_data(rets, horizon):
+    data = rets[[TARGET]+REGRESSORS].copy().sort_index()
+    if data.index.has_dupicates:
+        raise ValueError("Duplicate dates found.")
+    if not np.isfinite(data.to_numpy()).all():
+        raise ValueError("Missing or infinite observations found.")
+    data[VARIABLES] = data[REGRESSORS].shift(horizon)
+    return data.dropna()
+
+## estimation and evaluation samples 
+def split_data(data, evaluation_window = 250, initial_window = 750, horizon = 1):
+    split = len(data) - evaluation_window
+    end = split - horizon +1
+    if end < initial_window:
+        raise ValueError("Insufficient historical observations.")
+    train = data.iloc[end - initial_window:end]
+    test = data.iloc[split:]
+    return train, test
