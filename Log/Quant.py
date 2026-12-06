@@ -60,3 +60,16 @@ def split_data(data, evaluation_window = 250, initial_window = 750, horizon = 1)
     train = data.iloc[end - initial_window:end]
     test = data.iloc[split:]
     return train, test
+
+## residual diagnostics
+def residual_diagnostics(residuals):
+    residuals = pd.Series(residuals).dropna()
+    lb = acorr_ljungbox(residuals, lags=[10], return_df=True)
+    arch_test = het_arch(residuals, n_lags=10)
+    jb, jp_p, _, _ = jarque_bera(residuals)
+    return pd.DataFrame({
+        "Statistic": [lb["lb_stat"].iloc[0], arch_test[0], jb],
+        "p-value": [lb["lb_pvalue"].iloc[0], arch_test[1], jb_p]
+},index=["Ljung-Box", "ARCH", "Jarque-Bera"])
+
+## OLS model
