@@ -45,7 +45,7 @@ VARIABLES = ["SPY_Lag", "Copper_Lag", "VIX_Lag"] #lagged explanatory variables
 
 def prepare_data(rets, horizon):
     data = rets[[TARGET]+REGRESSORS].copy().sort_index()
-    if data.index.has_dupicates:
+    if data.index.has_duplicates:
         raise ValueError("Duplicate dates found.")
     if not np.isfinite(data.to_numpy()).all():
         raise ValueError("Missing or infinite observations found.")
@@ -63,10 +63,10 @@ def split_data(data, evaluation_window = 250, initial_window = 750, horizon = 1)
     return train, test
 
 ## residual diagnostics
-def residual_diagnostics(residuals):
+def diagnostics(residuals, model_df = 0):
     residuals = pd.Series(residuals).dropna()
-    lb = acorr_ljungbox(residuals, lags=[10], return_df=True)
-    arch_test = het_arch(residuals, n_lags=10)
+    lb = acorr_ljungbox(residuals, lags=[10], model_df = model_df, return_df=True)
+    arch_test = het_arch(residuals, nlags=10)
     jb, jb_p, _, _ = jarque_bera(residuals)
     return pd.DataFrame({
         "Statistic": [lb["lb_stat"].iloc[0], arch_test[0], jb],
@@ -75,9 +75,9 @@ def residual_diagnostics(residuals):
 
 ## OLS model
 def fit_ols(train):
-    X = sm.add_constant(train[REGRESSORS], has_constant = "add")
+    X = sm.add_constant(train[VARIABLES], has_constant = "add")
     y = train[TARGET]
-    model = sm.OLS(y, X).fit()
+    #model = sm.OLS(y, X).fit()
     return sm.OLS(y, X).fit()
 
 ### ARIMA model
@@ -95,7 +95,7 @@ def select_arima(train):
     results = []
     for order in orders:
         model = fit_arima(train, order)
-        if (model.mle_retravles.get("converged", False) and np.isfinite(model.bic)):
+        if (model.mle_retvals.get("converged", False) and np.isfinite(model.bic)):
             results.append({"Order": order, "AIC": model.aic, "BIC": model.bic})
     if not results:
         raise ValueError("No ARIMA models converged.")
@@ -109,3 +109,221 @@ GARCH_MODELS = { "ARCH(1)": (1,0,'normal'), "GARCH(1,1)": (1,1,'normal'), "GARCH
 def fit_garch(train, name, scale = 100):
     p, q, dist = GARCH_MODELS[name]
     return arch_model(train[TARGET]*scale, mean = "Constant", vol='Garch', p=p, q=q, dist=dist, rescale = False).fit(disp="off")
+
+def select_garch(train, scale = 100):
+    results = []
+    for name in GARCH_MODELS:
+        model = fit_garch(train, name, scale)
+        if model.convergence_flag == 0 and np.isfinite(model.bic):
+            results.append({"Model": name, "AIC": model.aic, "BIC": model.bic})
+    if not results:
+        raise RuntimeError("No volatility models converged.")
+    comparison = pd.DataFrame(results).sort_values(by="BIC")
+    eligible = comparison[comparison["Model"] != "ARCH(1)"]
+    if eligible.empty:
+        raise RuntimeError("No GARCH models converged.")    
+    best_model = eligible.iloc[0]["Model"]
+    return best_model, comparison
+
+## Model analysis and forecasting
+def model_analysis(train, horizon = 1, scale = 100):
+    # ACF & PACF of returns
+    plot_acf(train[TARGET], lags = 30)
+    plt.title("Albemarle Returns - ACF")
+    plt.xlabel("Lag (Trading Days)")
+    plt.ylabel("Autocorrelation")
+    plt.savefig(os.path.join(CHART_DIR, f"ACF_h{horizon}.png"))
+    plt.close()
+    plot_pacf(train[TARGET], lags = 30, method = "ywm")
+    plt.title("Albemarle Returns - PACF")
+    plt.xlabel("Lag (Trading Days)")
+    plt.ylabel("Partial Autocorrelation")
+    plt.savefig(os.path.join(CHART_DIR, f"PACF_h{horizon}.png"))
+    plt.close()
+    # ACF of squared returns
+    plot_acf(train[TARGET]**2, lags = 30)
+    plt.title("Albemarle Squared Returns - ACF")
+    plt.xlabel("Lag (Trading Days)")
+    plt.ylabel("Autocorrelation")
+    plt.savefig(os.path.join(CHART_DIR, f"Squared_ACF_h{horizon}.png"))
+    plt.close()
+    #OLS 
+    ols = fit_ols(train)
+    print("\nOLS Summary:\n", ols.summary())
+    ols_tests = diagnostics(ols.resid)
+    #ARIMA 
+    arima_order, arima_comparison = select_arima(train)
+    arima = fit_arima(train, arima_order)
+    print("\nARIMA Model Comparison:\n", arima_comparison)
+    print("\nSelected ARIMA:", arima_order)
+    print(arima.summary())
+    arima_tests = diagnostics(arima.resid[arima.loglikelihood_burn:], model_df=arima_order[0] + arima_order[2])
+    #test for ARCH effects before fitting GARCH
+    mean_residuals = train[TARGET] - train[TARGET].mean()
+    arch_test = het_arch(mean_residuals, nlags=10)
+    print("\nARCH-LM before GARCH")
+    print("\nStatistic:", arch_test[0])
+    print("ARCH Test p-value:", arch_test[1])
+    #GARCH
+    garch_name, garch_comparison = select_garch(train, scale)
+    garch = fit_garch(train, garch_name, scale)
+    print("\nGARCH Model Comparison:\n", garch_comparison)
+    print("\nSelected GARCH:", garch_name)
+    print(garch.summary())
+    #diagnostics on standardised residuals
+    garch_tests = diagnostics(garch.std_resid)
+    #GARCH persistence
+    persistence = (garch.params["alpha[1]"]+ garch.params["beta[1]"])
+    print("\nGARCH Persistence:", persistence)
+    #combine diagnostic results
+    tests = pd.concat({"OLS": ols_tests, "ARIMA": arima_tests, "GARCH": garch_tests})
+    print("\nModel Diagnostics:\n", tests.round(4))
+    #explore model comaprisons and diagnostics
+    arima_comparison.to_csv(os.path.join(CSV_DIR, f"ARIMA_Comparison_h{horizon}.csv"), index = False)
+    garch_comparison.to_csv(os.path.join(CSV_DIR, f"GARCH_Comparison_h{horizon}.csv"), index = False)
+    tests.to_csv(os.path.join(CSV_DIR, f"Model_Diagnostics_h{horizon}.csv"))
+    #save estimation summaries
+    with open(os.path.join(CSV_DIR, f"Model_Summaries_h{horizon}.txt"), "w") as f:
+        f.write(str(ols.summary()))
+        f.write("\n\n" + str(arima.summary()))
+        f.write("\n\n" + str(garch.summary()))
+    return arima_order, garch_name
+
+## Rolling and expanding window forecasts
+def generate_forecasts(rets, evaluation_window = 250, horizon = 1, window_type = "both", scale = 100, specification = None):
+    if horizon not in [1,5]:
+        raise ValueError("Choose horizon 1 or 5.")
+    
+    if window_type not in ["rolling", "expanding", "both"]:
+        raise ValueError("Invalid window type.")
+    
+    if scale <= 0:
+        raise ValueError("Scale must be positive.")
+    
+    #prepare estimation and evaluation samples
+    data = prepare_data(rets, horizon)
+    train, test = split_data(data, evaluation_window = evaluation_window, horizon = horizon)
+    initial_window = len(train)
+    split = len(data) - len(test)
+    initial_start = split - horizon - initial_window + 1
+    #select models using the initial estimation sample
+    if specification is None:
+        arima_order, _ = select_arima(train)
+        garch_name, _ = select_garch(train, scale)
+    else:
+        arima_order, garch_name = specification
+    #choose rolling or expanding windows
+    if window_type == "both":
+        methods = ["rolling", "expanding"]
+    else:
+        methods = [window_type]
+
+    results = []
+
+    for method in methods:
+        print("\nRunning:", method)
+        print("Horizon:", horizon)
+
+        for i in range(split, len(data)):
+            #forcast origin
+            origin = i - horizon
+            #rolling window: fixed starting observation
+            if method == "rolling":
+                start = origin - initial_window + 1
+            #expand window
+            else:
+                start = initial_start
+
+            sample = data.iloc[start:origin +1]
+            ols = fit_ols(sample)
+            X_future = sm.add_constant(data.iloc[[i]][VARIABLES], has_constant = "add")
+            ols_forecast = ols.predict(X_future).iloc[0]
+            #ARIMA forecast
+            arima = fit_arima(sample, arima_order)
+            if not arima.mle_retvals.get("converged", False):
+                raise RuntimeError(f"ARIMA failed to converge at {data.index[origin]}")
+            arima_forecast = arima.forecast(steps=horizon)[-1]
+            #GARCH forecast
+            garch = fit_garch(sample, garch_name, scale)
+            if garch.convergence_flag != 0:
+                raise RuntimeError(f"GARCH failed to converge at {data.index[origin]}")
+            variance = ( garch.forecast(horizon = horizon, reindex = False).variance.iloc[-1, -1]/ scale ** 2)
+            #naive benchmarks
+            naive_mean = 0
+            naive_variance = (sample[TARGET].tail(20)** 2).mean()
+            actual_return = data[TARGET].iloc[i]
+            realised_variance = actual_return ** 2
+            #store forecasts
+            results.append({
+                "Date": data.index[i], 
+                "Forecast_Origin": data.index[origin], 
+                "Window_Type": method,
+                "Horizon": horizon,
+                "Estimation_Size": len(sample),
+                "Actual_Return": actual_return,
+                "OLS_Forecast": ols_forecast,
+                "ARIMA_Forecast": arima_forecast,
+                "Naive_Mean": naive_mean,
+                "Realised_Variance": realised_variance,
+                "GARCH_Forecast": variance,
+                "Naive_Variance": naive_variance,
+                "ARIMA_Order": str(arima_order),
+                "GARCH_Model": garch_name
+                })
+            if (i - split + 1) % 50 == 0:
+                print("Completed:", i - split +1, "of", len(test))
+    forecasts = pd.DataFrame(results).set_index("Date")
+
+    #basic forecast validation
+    for method, group in forecasts.groupby("Window_Type"):
+        assert len(group) == len(test)
+        assert group.index.equals(test.index)
+        assert (group["Forecast_Origin"] < group.index).all()
+        assert (group["GARCH_Forecast"]> 0).all()
+        assert (group["Naive_Variance"] > 0).all()
+        assert np.isfinite(group.select_dtypes(include = "number").to_numpy()).all()
+
+        if method == "rolling": 
+            assert (group["Estimation_Size"] == initial_window).all()
+        else:
+            assert np.array_equal(group["Estimation_Size"].to_numpy(), np.arange(initial_window, initial_window + len(test)))
+    print("\nAll forecast validation checks passed.")
+    return forecasts
+
+## Execute model analysis and forecasting
+if __name__ == "__main__":
+    evaluation_window = 250
+    horizons = [1,5]
+    window_type = "both"
+    scale = 100
+    all_forecasts = []
+
+    for horizon in horizons:
+        print("\n Forecast Horizon:", horizon)
+        data = prepare_data(rets, horizon)
+        train, test = split_data(data, evaluation_window = evaluation_window, horizon = horizon)
+        print("\n Estimation observations:", len(train))
+        print("Evaluation Observations:", len(test))
+        print("Estimation start:", train.index.min())
+        print("Estimation end:", train.index.max())
+        print("Evaluation start", test.index.min())
+        print("Evaluation end", test.index.max())
+
+        specification = model_analysis(train, horizon = horizon, scale = scale)
+        forecasts = generate_forecasts(rets, evaluation_window=evaluation_window, horizon = horizon, window_type = window_type, scale = scale, specification = specification)
+        print("\nForecast Results:\n")
+        print(forecasts.head())
+        forecasts.to_csv(os.path.join(CSV_DIR, f"Forecasts_h{horizon}.csv"))
+        all_forecasts.append(forecasts)
+        all_forecasts.to_csv(os.path.join(CSV_DIR, "all_forecasts.csv"))
+
+print("Forecasting Complete")
+print("\nTotal forecasts:", len(all_forecasts))
+print("\nResults saved in:", CSV_DIR)
+
+
+
+        
+
+
+
