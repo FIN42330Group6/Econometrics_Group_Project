@@ -5,8 +5,9 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import statsmodels.api as sm
-#from arch import arch_model
+from arch import arch_model
 from statsmodels.tsa.arima.model import ARIMA
+from statsmodels.tsa.stattools import adfuller
 from statsmodels.stats.stattools import jarque_bera, durbin_watson
 from statsmodels.stats.diagnostic import (
     acorr_ljungbox,
@@ -66,10 +67,45 @@ def residual_diagnostics(residuals):
     residuals = pd.Series(residuals).dropna()
     lb = acorr_ljungbox(residuals, lags=[10], return_df=True)
     arch_test = het_arch(residuals, n_lags=10)
-    jb, jp_p, _, _ = jarque_bera(residuals)
+    jb, jb_p, _, _ = jarque_bera(residuals)
     return pd.DataFrame({
         "Statistic": [lb["lb_stat"].iloc[0], arch_test[0], jb],
         "p-value": [lb["lb_pvalue"].iloc[0], arch_test[1], jb_p]
 },index=["Ljung-Box", "ARCH", "Jarque-Bera"])
 
 ## OLS model
+def fit_ols(train):
+    X = sm.add_constant(train[REGRESSORS], has_constant = "add")
+    y = train[TARGET]
+    model = sm.OLS(y, X).fit()
+    return sm.OLS(y, X).fit()
+
+### ARIMA model
+def fit_arima(train, order):
+    return ARIMA(train[TARGET].to_numpy(), order=order).fit()
+
+def select_arima(train):
+    #ADF test; H_0; the series has a unit root (non-stationary)
+    adf = adfuller(train[TARGET], autolag = "AIC")
+    print("\nADF statistic:", adf[0])
+    print("ADF p-value:", adf[1])
+    if adf[1] >= 0.05:
+        raise ValueError("Review stationarity before using d=0.")
+    orders = [(0,0,0,), (1,0,0), (0,0,1), (1,0,1)]
+    results = []
+    for order in orders:
+        model = fit_arima(train, order)
+        if (model.mle_retravles.get("converged", False) and np.isfinite(model.bic)):
+            results.append({"Order": order, "AIC": model.aic, "BIC": model.bic})
+    if not results:
+        raise ValueError("No ARIMA models converged.")
+    comparison = pd.DataFrame(results).sort_values(by="BIC")
+    best_order = comparison.iloc[0]["Order"]
+    return best_order, comparison
+
+## GARCH model
+GARCH_MODELS = { "ARCH(1)": (1,0,'normal'), "GARCH(1,1)": (1,1,'normal'), "GARCH(1,1) Student-t": (1,1,'t')}
+
+def fit_garch(train, name, scale = 100):
+    p, q, dist = GARCH_MODELS[name]
+    return arch_model(train[TARGET]*scale, mean = "Constant", vol='Garch', p=p, q=q, dist=dist, rescale = False).fit(disp="off")
