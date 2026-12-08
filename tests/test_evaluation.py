@@ -25,6 +25,12 @@ def close(a, b, tol=1e-4):
     return abs(a - b) < tol
 
 
+def cell(board, row, col):
+    """Read one number from a scoreboard as a plain float (keeps Pylance happy)."""
+    values = board.to_numpy(dtype=float)
+    return float(values[list(board.index).index(row), list(board.columns).index(col)])
+
+
 # ---- 1. naive benchmarks --------------------------------------------------
 def test_naive_zero():
     f = ev.naive_mean_forecast(pd.Series(ACTUAL), kind="zero")
@@ -43,6 +49,19 @@ def test_naive_variance_no_lookahead():
     f = ev.naive_variance_forecast(pd.Series(ACTUAL), window=2)
     assert f.iloc[:2].isna().all(), "the first `window` forecasts must be NaN"
     assert np.allclose(f.iloc[2:], [1.0, 2.5]), f"expected [nan, nan, 1, 2.5], got {list(f)}"
+
+def test_naive_mean_horizon():
+    # h = 2: the forecast for day t only knows returns up to day t-2
+    f = ev.naive_mean_forecast(pd.Series([1.0, 2.0, 3.0, 4.0]), kind="mean", h=2)
+    assert f.iloc[:2].isna().all(), "the first h forecasts must be NaN"
+    assert np.allclose(f.iloc[2:], [1.0, 1.5]), f"expected [nan, nan, 1, 1.5], got {list(f)}"
+
+
+def test_naive_variance_horizon():
+    # window = 2, h = 2: squared [1, 1, 4, 0] -> rolling [nan, 1, 2.5, 2] -> shift(2)
+    f = ev.naive_variance_forecast(pd.Series(ACTUAL), window=2, h=2)
+    assert f.iloc[:3].isna().all(), "the first window + h - 1 forecasts must be NaN"
+    assert np.isclose(f.iloc[3], 1.0), f"expected [nan, nan, nan, 1], got {list(f)}"
 
 
 # ---- 2. losses --------------------------------------------------------------
@@ -136,9 +155,9 @@ def test_mean_scoreboard():
     board = ev.mean_scoreboard(actual, {"naive": pd.Series(ZERO), "model": good}, benchmark="naive")
     for col in ["RMSE", "MAE", "RMSE ratio", "MAE ratio", "DM stat", "DM p-value"]:
         assert col in board.columns, f"missing column {col}"
-    assert close(float(board.loc["naive", "RMSE ratio"]), 1.0)
-    assert np.isnan(float(board.loc["naive", "DM stat"]))
-    assert float(board.loc["model", "RMSE ratio"]) < 1, "the better model should have a ratio below 1"
+    assert close(cell(board, "naive", "RMSE ratio"), 1.0)
+    assert np.isnan(cell(board, "naive", "DM stat"))
+    assert cell(board, "model", "RMSE ratio") < 1, "the better model should have a ratio below 1"
 
 
 def test_nan_rejected():
@@ -160,11 +179,11 @@ def test_volatility_scoreboard():
     board = ev.volatility_scoreboard(realised, {"naive": naive, "model": better}, benchmark="naive")
     for col in ["RMSE", "QLIKE", "RMSE ratio", "QLIKE ratio", "DM stat", "DM p-value"]:
         assert col in board.columns, f"missing column {col}"
-    assert close(float(board.loc["naive", "QLIKE ratio"]), 1.0)
-    assert np.isnan(float(board.loc["naive", "DM stat"]))
+    assert close(cell(board, "naive", "QLIKE ratio"), 1.0)
+    assert np.isnan(cell(board, "naive", "DM stat"))
     # naive QLIKE = ln(2) + mean(realised)/2 = 0.693147 + 0.9375
-    assert close(float(board.loc["naive", "QLIKE"]), 1.630647)
-    assert float(board.loc["model", "QLIKE"]) < float(board.loc["naive", "QLIKE"])
+    assert close(cell(board, "naive", "QLIKE"), 1.630647)
+    assert cell(board, "model", "QLIKE") < cell(board, "naive", "QLIKE")
 
 
 # ---- runner -------------------------------------------------------------------

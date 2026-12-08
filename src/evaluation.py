@@ -58,37 +58,46 @@ def _as_arrays(*series):
 # --------------------------------------------------------------------------
 # 1. Naive benchmarks
 # --------------------------------------------------------------------------
-def naive_mean_forecast(returns, kind="zero"):
-    """One-step-ahead naive forecast of the return.
+def naive_mean_forecast(returns, kind="zero", h=1):
+    """h-step-ahead naive forecast of the return.
 
-    kind="zero": forecast_t = 0
-    kind="mean": forecast_t = average of r_1, ..., r_{t-1} (expanding mean)
+    kind="zero": forecast_t = 0 (uses no past data, so it is the same for any h)
+    kind="mean": forecast_t = average of r_1, ..., r_{t-h} (expanding mean)
+    h: forecast horizon in days (default 1)
 
-    Each forecast for day t uses only information available up to day t-1,
-    implemented with a one-period lag, to avoid look-ahead bias.
-    The first value of the "mean" forecast is therefore NaN.
+    Each forecast for day t uses only information available up to day t-h,
+    implemented with an h-period lag, to avoid look-ahead bias.
+    The first h values of the "mean" forecast are therefore NaN.
 
     Returns a pandas Series with the same index as `returns`.
     """
+    if h < 1:
+        raise ValueError(f"h must be at least 1, got {h}")
     returns = pd.Series(returns, dtype=float)
     if kind == "zero":
         return pd.Series(0.0, index=returns.index)
     elif kind == "mean":
-        return returns.expanding().mean().shift(1)
+        return returns.expanding().mean().shift(h)
     else:
         raise ValueError(f"kind must be 'zero' or 'mean', got {kind!r}")
+    
 
 
-def naive_variance_forecast(returns, window=22):
-    """forecast_t = average of r^2 over the previous `window` days:
-                 (r_{t-1}^2 + ... + r_{t-window}^2) / window
+def naive_variance_forecast(returns, window=22, h=1):
+    """h-step-ahead naive forecast of the variance.
+
+    forecast_t = average of r^2 over the `window` days ending at day t-h:
+                 (r_{t-h}^2 + ... + r_{t-h-window+1}^2) / window
+    h: forecast horizon in days (default 1)
 
     Square first, then average: the mean of the squares measures the size of
     the moves, while the square of the mean would let ups and downs cancel.
-    The first `window` values are NaN (no full window of past data yet).
+    The first window + h - 1 values are NaN (no full window of past data yet).
     """
+    if h < 1:
+        raise ValueError(f"h must be at least 1, got {h}")
     returns = pd.Series(returns, dtype=float)
-    return (returns ** 2).rolling(window=window).mean().shift(1)
+    return (returns ** 2).rolling(window=window).mean().shift(h)
 
 
 # --------------------------------------------------------------------------
