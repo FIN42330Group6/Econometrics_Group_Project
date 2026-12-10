@@ -29,6 +29,10 @@ if not (os.path.exists(prices_file) and os.path.exists(log_returns)):
 px = pd.read_csv(prices_file, index_col=0, parse_dates=True)
 rets = pd.read_csv(log_returns, index_col=0, parse_dates=True)
 
+print(px.head())
+print(px.tail())
+print(rets.describe())
+
 tickers = ["ALB", "SPY", "HG=F", "^VIX"]
 assets = ["ALB", "SPY", "HG=F"]
 names = {"ALB" : "Albemarle Corp", "SPY" : "S&P 500", "HG=F" : "Copper Futures", "^VIX" : "VIX"}
@@ -99,6 +103,7 @@ for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
 
 # Assets Stationarity, both for prices and returns
 print("\nAssets Stationarity")
+adf_summary = []                  # (asset, series, p-value, verdict) for the final summary
 for asset in names.values():
     for label, series, reg in [("price", px[asset], "ct"),
                                ("return", rets[asset], "c")]:
@@ -109,3 +114,16 @@ for asset in names.values():
         print("Critical Values:")
         for key, value in result[4].items():
             print("\t%s: %.3f" % (key, value))
+        # ADF H0: the series has a unit root (non-stationary)
+        if result[1] < 0.05:
+            verdict = "stationary"
+            print("Reject H0: the series is stationary")
+        else:
+            verdict = "NOT stationary"
+            print("Fail to reject H0: the series is not stationary (unit root)")
+        adf_summary.append((asset, label, result[1], verdict))
+
+# Summary of the ADF results (5% level)
+print("\nADF stationarity summary (5% level)")
+for asset, label, pvalue, verdict in adf_summary:
+    print(f"{asset:<15} {label:<7} p-value = {pvalue:.4f}  ->  {verdict}")

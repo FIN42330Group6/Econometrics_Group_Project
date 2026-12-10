@@ -50,7 +50,3 @@ rets = rets.rename(columns = names).dropna()
 # Save so the whole group uses the identical dataset
 px.to_csv(os.path.join(CSV_DIR, "prices.csv"))
 rets.to_csv(os.path.join(CSV_DIR, "log_returns.csv"))
-
-print(px.head())
-print(px.tail())
-print(rets.describe())
