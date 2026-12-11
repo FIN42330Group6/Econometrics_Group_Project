@@ -1,5 +1,5 @@
 """
-Checks for src/evaluation.py, built from tiny examples you can verify by hand.
+Checks for Dashboard/evaluation.py, built from tiny examples you can verify by hand.
 
 Run from the repo root:    python tests/test_evaluation.py
 (or with pytest:           pytest tests/test_evaluation.py)
@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Dashboard"))
 import evaluation as ev  # noqa: E402
 
 ACTUAL = [1.0, -1.0, 2.0, 0.0]

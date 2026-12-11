@@ -1,0 +1,25 @@
+# The Formula 1 look. formula_one.py overrides it when the theme is switched off.
+[theme]
+base = "dark"
+font = "Inter, sans-serif"
+primaryColor = "#ff2d20"
+backgroundColor = "#15151e"
+secondaryBackgroundColor = "#1f1f2a"
+textColor = "#f5f5f7"
+borderColor = "#343442"
+baseRadius = "0.5rem"
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/InterVariable.woff2"
+weight = "100 900"
+style = "normal"
+
+[server]
+enableStaticServing = true       # serves the Inter font from Dashboard/static
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"          # hides the Deploy button

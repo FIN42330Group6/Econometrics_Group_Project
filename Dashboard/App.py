@@ -1,17 +1,18 @@
 """
-App.py: the Streamlit front end of our Forecasting Horserace.
+App.py: the Streamlit front end of our project, The Forecasting Grand Prix.
 
 How to run (from the repo root):
     pip install -r requirements.txt
-    streamlit run App.py
+    streamlit run Dashboard/App.py
 
-This file only builds the interface. The models and the scoring live in
-src/ so that App.py and reproduce.py import the same code and print the
-same numbers (assignment Section 6.2).
-
-SKELETON: every section below maps to a requirement in Group_Assignment.pdf
-(Sections 2.3-2.5 and 9.1). Sections marked TODO show a blue placeholder
-box in the app listing what still has to be built there.
+This file only builds the interface. The rest of the Dashboard folder:
+    Data_Source.py      downloads the data and builds the CSV files
+    Reproduce.py        descriptive statistics and charts, without the app
+    Quant.py            the models and the day-by-day forecasts
+    evaluation.py       losses, ratios and the Diebold-Mariano test
+    race.py             loads or runs the forecasts and scores the two races
+    charts.py           every chart
+    formula_one.py      the Formula 1 theme, the tables and the animated race
 """
 
 # --------------------------------------------------------------------------
@@ -21,204 +22,562 @@ import importlib.util
 import sys
 from pathlib import Path
 
-# import name -> name on PyPI (they differ for some packages)
-REQUIRED_PACKAGES = {
-    "streamlit": "streamlit",      # the web app framework
-    "numpy": "numpy",
-    "pandas": "pandas",
-    "scipy": "scipy",              # normal distribution for the DM p-value
-    "statsmodels": "statsmodels",  # OLS and ARIMA, ADF test, diagnostics
-    "arch": "arch",                # GARCH models
-    "yfinance": "yfinance",        # data download
-    "plotly": "plotly",            # interactive charts in the app
-}
-
-missing = [pip_name for module, pip_name in REQUIRED_PACKAGES.items()
-           if importlib.util.find_spec(module) is None]
+REQUIRED_PACKAGES = ["streamlit", "numpy", "pandas", "scipy", "statsmodels",
+                     "arch", "yfinance", "plotly", "matplotlib"]
+missing = [name for name in REQUIRED_PACKAGES if importlib.util.find_spec(name) is None]
 if missing:
-    sys.exit(
-        "Missing packages: " + ", ".join(missing) + "\n"
-        "Install everything with:  pip install -r requirements.txt"
-    )
+    sys.exit("Missing packages: " + ", ".join(missing) + "\n"
+             "Install everything with:  pip install -r requirements.txt")
 
 # --------------------------------------------------------------------------
-# 1. Imports
+# 1. Imports and settings
 # --------------------------------------------------------------------------
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-import plotly.graph_objects as go  # noqa: E402,F401  (TODO: charts)
-import statsmodels.api as sm  # noqa: E402,F401  (TODO: OLS)
 import streamlit as st  # noqa: E402
-import yfinance as yf  # noqa: E402,F401  (TODO: optional live download)
-from arch import arch_model  # noqa: E402,F401  (TODO: GARCH)
-from statsmodels.tsa.arima.model import ARIMA  # noqa: E402,F401  (TODO: ARIMA)
+from statsmodels.stats.diagnostic import het_arch  # noqa: E402
+from statsmodels.stats.stattools import jarque_bera  # noqa: E402
+from statsmodels.tsa.stattools import adfuller  # noqa: E402
 
-# Our own modules in src/ (same import path as tests/ and reproduce.py)
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "src"))
-import evaluation as ev  # noqa: E402,F401
-# TODO: import models as md   (src/models.py, not written yet)
+HERE = Path(__file__).resolve().parent      # the Dashboard folder
+DATA_DIR = HERE.parent / "csv"
+sys.path.insert(0, str(HERE))
+
+st.set_page_config(page_title="The Forecasting Grand Prix", page_icon="🏎️", layout="wide")
+
+if not all((DATA_DIR / name).exists() for name in ("prices.csv", "log_returns.csv")):
+    st.error("Data files not found in csv/. Run `python Dashboard/Data_Source.py` first.")
+    st.stop()
+
+import charts  # noqa: E402
+import evaluation as ev  # noqa: E402
+import formula_one  # noqa: E402
+import race  # noqa: E402
+from race import quant  # noqa: E402
+
+TARGET, REGRESSORS = race.TARGET, quant.REGRESSORS
+SCALE = 100             # Quant.py multiplies returns by this before fitting GARCH
+UNITS = {"Albemarle Corp": "%", "S&P 500": "%", "Copper Futures": "%", "VIX": "points"}
+PRICE_UNITS = {"Albemarle Corp": "US$", "S&P 500": "US$",
+               "Copper Futures": "US$ per lb", "VIX": "index points"}
+
 
 # --------------------------------------------------------------------------
-# 2. Settings shared by the whole app
-# --------------------------------------------------------------------------
-DATA_DIR = ROOT / "csv"
-TARGET = "Albemarle Corp"                            # series we forecast
-REGRESSORS = ["S&P 500", "Copper Futures", "VIX"]    # OLS explanatory variables (lagged!)
-
-MIN_EVAL = 250          # brief 2.1: at least 250 daily out-of-sample forecasts
-MIN_ESTIMATION = 500    # smallest estimation window we allow (~2 years of trading days)
-HORIZONS = [1, 5]       # brief 2.3: h = 1 mandatory, h = 5 extra credit
-
-
-def todo(title, items):
-    """Placeholder box for a section that still has to be built."""
-    st.info(f"**TODO: {title}**\n\n" + "\n".join(f"- {item}" for item in items))
-
-
-# --------------------------------------------------------------------------
-# 3. Data (brief 2.1): frozen CSVs built by Log/Data_Source.py
+# 2. Cached calculations
 # --------------------------------------------------------------------------
 @st.cache_data
 def load_data():
-    """Prices and returns (log returns in % per day; VIX in daily changes)."""
+    """Prices, returns (log returns in % per day; VIX in daily changes) and the
+    number of days dropped because at least one series had no price."""
     prices = pd.read_csv(DATA_DIR / "prices.csv", index_col=0, parse_dates=True)
-    returns = pd.read_csv(DATA_DIR / "log_returns.csv", index_col=0, parse_dates=True)
-    return prices, returns
+    raw, dropped = DATA_DIR / "raw_prices.csv", 0
+    if raw.exists():
+        dropped = int(pd.read_csv(raw, index_col=0).isna().any(axis=1).sum())
+    return prices, quant.rets, dropped
 
 
-st.set_page_config(page_title="The Forecasting Horserace", layout="wide")
-st.title("The Forecasting Horserace")
-st.caption(f"Forecasting {TARGET} daily returns: OLS vs ARIMA vs GARCH "
-           "against a naive benchmark, out of sample.")
+@st.cache_data
+def describe_data(prices, returns):
+    """Descriptive statistics and ADF tests, as in Reproduce.py."""
+    summary, adf = {}, {"Prices": {}, "Returns": {}}
+    for name in returns.columns:
+        series = returns[name]
+        jb, jb_p, skewness, kurt = jarque_bera(series)
+        summary[f"{name} ({UNITS[name]})"] = {
+            "Mean": series.mean(), "Std dev": series.std(), "Min": series.min(),
+            "Max": series.max(), "Skewness": skewness, "Kurtosis": kurt,
+            "Jarque-Bera": jb, "JB p-value": jb_p}
+        for view, values, trend in (("Prices", prices[name], "ct"), ("Returns", series, "c")):
+            test = adfuller(values, regression=trend, autolag="AIC")
+            adf[view][name] = {
+                "ADF statistic": test[0], "5% critical value": test[4]["5%"],
+                "p-value": test[1],
+                "Result": "Stationary" if test[1] < 0.05 else "Not stationary"}
+    return (pd.DataFrame(summary).T,
+            {view: pd.DataFrame(rows).T for view, rows in adf.items()})
 
-try:
-    prices, returns = load_data()
-except FileNotFoundError:
-    st.error("Data files not found in csv/. Run  python Log/Data_Source.py  first.")
+
+@st.cache_data(show_spinner="Fitting the models on the estimation window...")
+def fit_models(horizon, n_eval):
+    """Fit all three models on the estimation window only, using Quant.py."""
+    _, train, _ = race.samples(horizon, n_eval)
+
+    ols = quant.fit_ols(train)
+    lags = int(4 * (len(train) / 100) ** (2 / 9))         # Newey-West rule of thumb
+    hac = ols.get_robustcov_results("HAC", maxlags=lags)
+    ols_table = pd.DataFrame(
+        {"Estimate": hac.params, "HAC SE": hac.bse,
+         "t-stat": hac.tvalues, "p-value": hac.pvalues},
+        index=["Constant"] + [f"{name}, lagged" for name in REGRESSORS])
+
+    order, arima_table = quant.select_arima(train)
+    arima = quant.fit_arima(train, order)
+
+    garch_name, garch_table = quant.select_garch(train, SCALE)
+    garch = quant.fit_garch(train, garch_name, SCALE)
+    # Undo the scaling so that the parameters read in % like everything else
+    undo = pd.Series({"mu": SCALE, "omega": SCALE ** 2}).reindex(garch.params.index).fillna(1)
+    garch_params = pd.DataFrame({
+        "Estimate": garch.params / undo, "Std error": garch.std_err / undo,
+        "t-stat": garch.tvalues, "p-value": garch.pvalues})
+
+    arch_test = het_arch(train[TARGET] - train[TARGET].mean(), nlags=10)
+    tests = pd.concat({
+        "OLS": quant.diagnostics(ols.resid),
+        "ARIMA": quant.diagnostics(arima.resid[arima.loglikelihood_burn:],
+                                   model_df=order[0] + order[2]),
+        "GARCH": quant.diagnostics(garch.std_resid)})
+    return {
+        "train": train, "ols_table": ols_table, "r2": ols.rsquared,
+        "order": order, "arima_table": arima_table,
+        "garch_name": garch_name, "garch_table": garch_table, "garch_params": garch_params,
+        "persistence": garch.params["alpha[1]"] + garch.params["beta[1]"],
+        "volatility": garch.conditional_volatility / SCALE,
+        "arch_p": arch_test[1], "tests": tests}
+
+
+# --------------------------------------------------------------------------
+# 3. Small display helpers
+# --------------------------------------------------------------------------
+def card(title, figure, key, note=None):
+    """A chart in a bordered box with a title and an optional reading note.
+    figure: a Plotly chart, or the animated race as HTML."""
+    with st.container(border=True, key=f"card_{key}"):
+        st.markdown(f"**{title}**")
+        if note:
+            st.caption(note)
+        if isinstance(figure, str):
+            st.iframe(figure, height=470)
+        else:
+            st.plotly_chart(charts.on_dark(figure) if f1 else figure, theme=None,
+                            width="stretch", key=key, config={"displayModeBar": False})
+
+
+def table(frame, formats=None, highlight=None, **kwargs):
+    """A table of numbers. highlight: index label of one row to pick out."""
+    st.html(formula_one.data_table(frame, formats, highlight, **kwargs))
+
+
+def day(date):
+    return f"{date.day} {date:%b %Y}"
+
+
+def p_text(p):
+    return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
+
+
+def p_cell(p):
+    return "–" if pd.isna(p) else "< 0.001" if p < 0.001 else f"{p:.3f}"
+
+
+def two_decimals(x):
+    return f"{x:.2f}".replace("-0.00", "0.00")
+
+
+def lead(board, loss):
+    """How far each model is ahead of the naive forecast, in %."""
+    return (1 - board[f"{loss} ratio"].drop("Naive").astype(float)) * 100
+
+
+def scoreboard(board, ratio_column, losses):
+    """Scoreboard table, with a plain-language result for each model."""
+    shown = board.copy()
+    shown.index.name = "Model"
+    shown["Result"] = [race.outcome(ratio, p) for ratio, p
+                       in zip(board[ratio_column], board["DM p-value"])]
+    # The benchmark has no test against itself, so these two columns become text
+    shown["DM stat"] = ["–" if pd.isna(x) else f"{x:+.2f}" for x in board["DM stat"]]
+    shown["DM p-value"] = [p_cell(p) for p in board["DM p-value"]]
+    formats = dict.fromkeys(losses, "{:.3f}") | {f"{x} ratio": "{:.4f}" for x in losses}
+    if f1:
+        shown = shown.sort_values(ratio_column)           # best model in pole position
+        for column, style in formats.items():
+            shown[column] = shown[column].map(style.format)
+        st.html(formula_one.tower(shown, charts.DARK_COLORS))
+    else:
+        table(shown, formats)
+    st.caption("A ratio below 1 beats the naive forecast. A negative DM statistic means a smaller "
+               "average loss, and a p-value below 0.05 means the gap is statistically significant.")
+
+
+def compare(settings):
+    """Leads and DM p-values for several saved runs.
+    settings: {column name: (horizon, evaluation days, window scheme)}"""
+    leads, pvalues = {}, {}
+    for column, (horizon, days, scheme) in settings.items():
+        run = race.load_saved(horizon, days, scheme)
+        if run is None:
+            continue
+        _, _, m = race.mean_race(run, horizon, mean_bench)
+        _, _, v = race.volatility_race(run, horizon, var_days)
+        leads[column] = {f"{k} (return)": x for k, x in lead(m, "RMSE").items()}
+        leads[column]["GARCH (volatility)"] = lead(v, "QLIKE")["GARCH"]
+        pvalues[column] = {f"{k} (return)": p for k, p in m["DM p-value"].drop("Naive").items()}
+        pvalues[column]["GARCH (volatility)"] = v.loc["GARCH", "DM p-value"]
+    return pd.DataFrame(leads), pd.DataFrame(pvalues)
+
+
+def count_significant(pvalues):
+    hits = int((pvalues < race.SIGNIFICANCE).sum().sum())
+    subject = "None" if hits == 0 else f"{hits}"
+    return (f"{subject} of these {pvalues.size} results {'is' if hits < 2 else 'are'} "
+            "statistically significant (p below 0.05).")
+
+
+def needs_run():
+    st.info("Choose **Run this race** at the top of the page to see these results.")
+
+
+# --------------------------------------------------------------------------
+# 4. Controls (brief 2.3: evaluation window and horizon must be adjustable)
+# --------------------------------------------------------------------------
+prices, returns, dropped_days = load_data()
+
+longest = len(returns) - 2 * max(race.HORIZONS) - race.ESTIMATION_DAYS
+if longest < race.BASE_EVAL:
+    st.error(f"Only {len(returns)} observations, which is too few for an estimation window of "
+             f"{race.ESTIMATION_DAYS} days and an evaluation window of {race.BASE_EVAL}.")
     st.stop()
 
-n_obs = len(returns)
-if n_obs < MIN_ESTIMATION + MIN_EVAL:
-    st.error(f"Only {n_obs} observations: need at least {MIN_ESTIMATION + MIN_EVAL}.")
+# The theme switch, which formula_one.css fixes to the top right of the page
+with st.container(key="f1_switch"):
+    f1 = st.toggle("🏎️ Formula 1 theme", value=True, key="f1_on")
+st.html(formula_one.css(f1))
+
+with st.sidebar:
+    st.header("Race settings")
+    n_eval = st.slider(
+        "Evaluation window (trading days)", race.BASE_EVAL,
+        max(race.BASE_EVAL + 50, min(race.EVAL_OPTIONS[-1], longest // 50 * 50)),
+        race.BASE_EVAL, step=50,
+        help="The last N days are used only to score forecasts.")
+    h = st.radio("Forecast horizon", race.HORIZONS,
+                 format_func=lambda d: "1 day ahead" if d == 1 else f"{d} days ahead",
+                 help="5 days ahead means the one-day return on the fifth trading day from now, "
+                      "not the total return over the week.")
+    window = st.radio(
+        "Estimation window", race.WINDOWS, format_func=str.capitalize,
+        help="Models are re-estimated before every forecast. Rolling always uses the latest "
+             "750 days; expanding starts at 750 and keeps every day added since.")
+    st.subheader("Naive benchmarks")
+    mean_bench = st.selectbox(
+        "Return forecast", ["zero", "mean"],
+        format_func={"zero": "Zero return", "mean": "Average past return"}.get)
+    var_days = int(st.slider("Volatility: average of the last (days)", 5, 250, 20))
+
+if n_eval > longest:
+    st.error("That evaluation window is too long for the data. Choose a shorter one.")
     st.stop()
 
-# --------------------------------------------------------------------------
-# 4. Controls (brief 2.3: user must be able to change the evaluation window
-#    length and the forecast horizon, and see the results update)
-# --------------------------------------------------------------------------
-st.sidebar.header("Race settings")
-
-n_eval = st.sidebar.slider(
-    "Evaluation window (trading days)",
-    min_value=MIN_EVAL,
-    max_value=n_obs - MIN_ESTIMATION,       # bounds stop impossible windows
-    value=int(0.25 * n_obs),                # brief default: last 20-30%
-    step=10,
-    help="The last N days are kept out of estimation and used only to score forecasts.",
-)
-h = st.sidebar.radio("Forecast horizon h (days)", HORIZONS, horizontal=True)
-scheme = st.sidebar.radio("Window scheme", ["Expanding", "Rolling"], horizontal=True,
-                          help="Models are re-estimated at every forecast origin.")
-
-st.sidebar.subheader("Naive benchmarks")
-mean_bench = st.sidebar.selectbox("Mean race benchmark", ["zero", "mean"],
-                                  help="evaluation.naive_mean_forecast(kind=...)")
-var_bench_window = st.sidebar.number_input("Volatility benchmark window (days)",
-                                           min_value=5, max_value=250, value=22,
-                                           help="evaluation.naive_variance_forecast(window=...)")
-
-# The split: estimation window first, evaluation window = last n_eval days
-estimation = returns.iloc[:-n_eval]
-evaluation_window = returns.iloc[-n_eval:]
-
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Estimation window", f"{len(estimation)} days")
-c2.metric("Evaluation window", f"{n_eval} days", f"{n_eval / n_obs:.0%} of sample",
-          delta_color="off")
-c3.metric("Forecast origin starts", str(evaluation_window.index[0].date()))
-c4.metric("Horizon / scheme", f"h = {h}, {scheme.lower()}")
+_, train, test = race.samples(h, n_eval)
+horizon_text = "tomorrow" if h == 1 else f"{h} days ahead"
 
 # --------------------------------------------------------------------------
-# 5. Tabs: one per part of the brief
+# 5. Header, and the forecasts for these settings
 # --------------------------------------------------------------------------
-tab_data, tab_models, tab_mean, tab_vol, tab_about = st.tabs(
-    ["Data explorer", "Models & diagnostics", "Race 1: Mean",
-     "Race 2: Volatility", "Method"]
-)
+st.title("The Forecasting Grand Prix")
+if f1:
+    st.html('<div class="chequer"></div>')
+st.markdown(f"Can econometric models forecast **{TARGET}**, the lithium producer, better than "
+            "a naive guess? OLS, ARIMA and GARCH compete on days they have never seen.")
 
-# ---- 5.1 Data explorer (brief 2.5 dashboard; report section 2) -----------
+frame = race.load_saved(h, n_eval, window)
+if frame is None:
+    minutes = max(1, round(n_eval * 0.2 / 60))
+    st.warning(f"These settings haven't been run yet. Re-estimating the models for {n_eval} "
+               f"days takes about {minutes} to {2 * minutes + 1} minutes, and is then saved.")
+    if st.button("Run this race", type="primary"):
+        try:
+            with st.spinner("Running the race. Keep this page open..."):
+                race.run_forecasts(h, n_eval, window)
+        except (RuntimeError, ValueError, AssertionError) as error:
+            st.error(f"A model could not be estimated with these settings: {error}. "
+                     "Try another evaluation window.")
+        else:
+            st.rerun()
+else:
+    actual, mean_fc, mean_board = race.mean_race(frame, h, mean_bench)
+    realised, vol_fc, vol_board = race.volatility_race(frame, h, var_days)
+    mean_headline, mean_detail = race.verdict(mean_board, "RMSE")
+    vol_headline, vol_detail = race.verdict(vol_board, "QLIKE")
+
+tab_data, tab_models, tab_results, tab_mean, tab_vol = st.tabs(
+    ["Data", "Models", "Results", "Return race", "Volatility race"])
+
+# --------------------------------------------------------------------------
+# 6. Results
+# --------------------------------------------------------------------------
+with tab_results:
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Days to learn from", f"{len(train)}", border=True,
+              help=f"First estimation window: {day(train.index[0])} to {day(train.index[-1])}")
+    c2.metric("Days to forecast", f"{len(test)}", border=True,
+              help=f"{day(test.index[0])} to {day(test.index[-1])}")
+    c3.metric("Horizon", "1 day" if h == 1 else f"{h} days", border=True)
+    c4.metric("Estimation window", window.capitalize(), border=True)
+
+    if frame is None:
+        needs_run()
+    else:
+        left, right = st.columns(2)
+        with left:
+            st.subheader("Return race")
+            st.markdown(f"**{mean_headline}.** {mean_detail}")
+        with right:
+            st.subheader("Volatility race")
+            st.markdown(f"**{vol_headline}.** {vol_detail}")
+        left, right = st.columns(2)             # a new row, so the cards line up
+        with left:
+            card("Lead over the naive forecast, by RMSE",
+                 charts.standings(lead(mean_board, "RMSE"), charts.MODEL_COLORS),
+                 "standings_mean")
+        with right:
+            vol_leads = pd.Series({f"GARCH, {loss}": lead(vol_board, loss)["GARCH"]
+                                   for loss in ("QLIKE", "RMSE")})
+            card("Lead over the naive forecast, by each loss",
+                 charts.standings(vol_leads, dict.fromkeys(vol_leads.index,
+                                                           charts.MODEL_COLORS["GARCH"])),
+                 "standings_vol")
+
+        # The same race under other settings
+        explain = ("Lead over the naive forecast: green is ahead, red is behind. Returns are "
+                   "scored by RMSE and volatility by QLIKE, and p is the Diebold-Mariano p-value. ")
+        grid, grid_p = compare({
+            f"{days} day{'s' if days > 1 else ''}, {scheme}": (days, n_eval, scheme)
+            for days in race.HORIZONS for scheme in race.WINDOWS})
+        card("Do the horizon and estimation window matter?", charts.settings_grid(grid, grid_p),
+             "grid_settings", explain + count_significant(grid_p))
+
+        lengths = sorted({*race.COMPARE_EVALS, n_eval})
+        grid, grid_p = compare({f"Last {days} days": (h, days, window) for days in lengths})
+        card("Does the evaluation window matter?", charts.settings_grid(grid, grid_p),
+             "grid_lengths", "More days to score make a real difference easier to detect. "
+             + count_significant(grid_p))
+
+# --------------------------------------------------------------------------
+# 7. Data
+# --------------------------------------------------------------------------
 with tab_data:
-    st.subheader("Data explorer")
-    todo("Data explorer", [
-        "Price and return charts of the target and regressors, with the "
-        "estimation / evaluation split marked on the date axis",
-        "Descriptive statistics table (mean, sd, skew, kurtosis, Jarque-Bera)",
-        "ADF stationarity tests on prices and returns (code in Log/Reproduce.py)",
-        "Stylised facts: fat tails (histogram), volatility clustering (squared returns / ACF)",
-        "Note on missing values and non-trading days (rows dropped where any series is missing)",
-    ])
+    st.subheader("What we are forecasting")
+    st.markdown(f"Daily data from **{day(prices.index[0])}** to **{day(prices.index[-1])}** "
+                f"({len(returns):,} daily changes), from Yahoo Finance. We forecast "
+                f"{TARGET}; the other three series are used to try to predict it.")
+    view = st.radio("Show", ["Prices", "Daily changes"], horizontal=True,
+                    label_visibility="collapsed")
+    showing_prices = view == "Prices"
+    card(view, charts.series_panels(prices if showing_prices else returns,
+                                    PRICE_UNITS if showing_prices else UNITS, test.index[0]),
+         "series_panels", "The shaded area is the evaluation window set in the sidebar.")
 
-# ---- 5.2 Models & diagnostics (rubric 9.1: model implementation, 10 marks)
+    card(f"Total return since {day(prices.index[0])}",
+         charts.total_returns(prices.drop(columns="VIX")), "total_returns",
+         "How much each has gained or lost in total, with dividends reinvested for Albemarle and "
+         "the S&P 500. VIX is left out because it can't be bought and held.")
+
+    summary, stationarity = describe_data(prices, returns)
+    chosen = st.selectbox("Series to show in the distribution chart", list(returns.columns))
+    kurtosis = summary.loc[f"{chosen} ({UNITS[chosen]})", "Kurtosis"]
+    jb_p = summary.loc[f"{chosen} ({UNITS[chosen]})", "JB p-value"]
+    left, right = st.columns(2)
+    with left:
+        card(f"Distribution of daily changes: {chosen}",
+             charts.histogram(returns[chosen], UNITS[chosen], charts.SERIES_COLORS[chosen]), "histogram",
+             f"Kurtosis is {kurtosis:.1f}, against 3 for a normal curve. Jarque-Bera test of "
+             f"normality: {p_text(jb_p)}.")
+    with right:
+        card("Same-day correlation between daily changes",
+             charts.correlation_heatmap(returns.corr()), "correlation",
+             "A forecast can only use earlier days. The Models tab shows how little of this "
+             "survives.")
+
+    st.subheader("Big moves cluster together")
+    st.markdown("Past returns say little about tomorrow's **return** (left). Past **squared** "
+                "returns do help predict how large the next move will be (right), so volatility "
+                "should be easier to forecast.")
+    left, right = st.columns(2)
+    band_note = "Full sample. Bars inside the grey band can't be told apart from noise."
+    with left:
+        card("Autocorrelation of Albemarle's returns",
+             charts.autocorrelation(returns[TARGET]), "acf_data", band_note)
+    with right:
+        card("Autocorrelation of Albemarle's squared returns",
+             charts.autocorrelation(returns[TARGET] ** 2), "acf2_data", band_note)
+
+    st.subheader("Descriptive statistics")
+    table(summary, {"JB p-value": p_cell, "Jarque-Bera": "{:,.0f}",
+                    **dict.fromkeys(["Mean", "Std dev", "Min", "Max", "Skewness", "Kurtosis"],
+                                    two_decimals)})
+    st.subheader("Stationarity (ADF test)")
+    st.markdown("The models need a series whose behaviour is stable over time. A p-value below "
+                "0.05 rejects a unit root, so the series counts as stationary. We model daily "
+                "changes instead of prices for this reason.")
+    adf_view = st.radio("Show the test for", ["Prices", "Returns"], horizontal=True)
+    table(stationarity[adf_view], {"ADF statistic": "{:.2f}", "5% critical value": "{:.2f}",
+                                   "p-value": p_cell})
+    st.caption("S&P 500 is measured by the SPY fund."
+               + (f" {dropped_days} days on which at least one market had no price were removed, "
+                  "so the next day's change spans the gap." if dropped_days else ""))
+
+# --------------------------------------------------------------------------
+# 8. Models
+# --------------------------------------------------------------------------
 with tab_models:
-    st.subheader("Models & diagnostics")
-    st.caption("Fitted on the estimation window only: no evaluation data "
-               "may be used to choose orders or specifications (brief 2.3).")
-    col_ols, col_arima, col_garch = st.columns(3)
-    with col_ols:
-        todo("OLS with lagged regressors", [
-            f"r_t = a + b' x_(t-1) + e_t,  x = lagged {', '.join(REGRESSORS)}",
-            "Coefficient table with HAC standard errors",
-            "Economic rationale for each regressor",
-        ])
-    with col_arima:
-        todo("ARIMA", [
-            "Order chosen by AIC/BIC on the estimation window only",
-            "Ljung-Box test on residuals",
-        ])
-    with col_garch:
-        todo("GARCH (arch package)", [
-            "e.g. AR(1)-GARCH(1,1) with Student-t errors; justify the choice",
-            "ARCH-LM test before, standardised-residual checks after",
-        ])
+    st.markdown(f"The models as first estimated, on the {len(train)} days from "
+                f"**{day(train.index[0])}** to **{day(train.index[-1])}**. No evaluation day is "
+                "used to choose them.")
+    try:
+        fit = fit_models(h, n_eval)
+    except (RuntimeError, ValueError) as error:
+        fit = None
+        st.error(f"The models could not be estimated on this window: {error}")
 
-# ---- 5.3 Race 1: conditional mean (rubric 9.1: forecasting design, 10 marks)
+    if fit is not None:
+        # ---- OLS
+        st.header("OLS", divider="gray")
+        left, right = st.columns(2)
+        with left:
+            st.latex(rf"r_t = \beta_0 + \beta_1\,\mathrm{{SP500}}_{{t-{h}}} + "
+                     rf"\beta_2\,\mathrm{{Copper}}_{{t-{h}}} + "
+                     rf"\beta_3\,\Delta\mathrm{{VIX}}_{{t-{h}}} + \varepsilon_t")
+            st.markdown("- **S&P 500:** Albemarle rises and falls with the whole market.\n"
+                        "- **Copper:** tracks the industrial and electrification demand that "
+                        "also drives lithium.\n"
+                        "- **VIX:** when fear rises, investors sell risky shares first.")
+            table(fit["ols_table"], "{:.3f}".format)
+            useful = int((fit["ols_table"]["p-value"].iloc[1:] < 0.05).sum())
+            st.markdown(f"These explain **{fit['r2']:.1%}** of the variation in returns, and "
+                        + ("none of them is" if useful == 0 else
+                           f"{useful} of them {'is' if useful == 1 else 'are'}")
+                        + " statistically significant.")
+            st.caption("HAC SE: standard errors robust to changing volatility and "
+                       "autocorrelation (Newey-West).")
+        with right:
+            estimation = fit["train"]
+            same_day = {c: estimation[TARGET].corr(estimation[c]) for c in REGRESSORS}
+            lagged = {c: estimation[TARGET].corr(estimation[v])
+                      for c, v in zip(REGRESSORS, quant.VARIABLES)}
+            ago = "Previous day" if h == 1 else f"{h} days earlier"
+            card("Does knowing the past help?",
+                 charts.lag_correlation(pd.DataFrame({"Same day": same_day, ago: lagged})),
+                 "lag_corr", "Same-day links can't be used in a forecast, because those numbers "
+                             "aren't known yet. Only the lagged links can.")
+
+        # ---- ARIMA
+        st.header("ARIMA", divider="gray")
+        left, middle, right = st.columns(3)
+        with left:
+            chosen_order = f"ARIMA{fit['order']}"
+            arima_table = fit["arima_table"].copy()
+            arima_table["Order"] = [f"ARIMA{o}" for o in arima_table["Order"]]
+            arima_table = arima_table.set_index("Order")
+            table(arima_table, "{:,.1f}".format, highlight=chosen_order)
+            text = f"The lowest BIC picks **{chosen_order}**."
+            if arima_table["AIC"].idxmin() != chosen_order:
+                text += (f" AIC would pick {arima_table['AIC'].idxmin()}, but BIC penalises "
+                         "extra parameters more.")
+            if tuple(fit["order"]) == (0, 0, 0):
+                text += (" With no AR or MA terms, the forecast is simply the **average past "
+                         "return**: the model finds no pattern worth using.")
+            st.markdown(text)
+        with middle:
+            card("Autocorrelation (ACF)",
+                 charts.autocorrelation(fit["train"][TARGET]), "acf")
+        with right:
+            card("Partial autocorrelation (PACF)",
+                 charts.autocorrelation(fit["train"][TARGET], partial=True), "pacf")
+
+        # ---- GARCH
+        st.header("GARCH", divider="gray")
+        left, right = st.columns([2, 3])
+        with left:
+            st.markdown("The ARCH-LM test " + ("finds" if fit["arch_p"] < 0.05 else "finds no")
+                        + f" volatility clustering to model ({p_text(fit['arch_p'])}). The "
+                        f"lowest BIC picks **{fit['garch_name']}**.")
+            table(fit["garch_table"].set_index("Model"), "{:,.1f}".format,
+                  highlight=fit["garch_name"])
+            table(fit["garch_params"], {"Estimate": "{:.3f}", "Std error": "{:.3f}",
+                                        "t-stat": "{:.2f}", "p-value": p_cell})
+        with right:
+            card("Volatility estimated by GARCH",
+                 charts.conditional_volatility(fit["train"][TARGET], fit["volatility"]),
+                 "garch_vol", f"Persistence (α + β) is {fit['persistence']:.2f}. The closer to "
+                              "1, the longer a shock to volatility lasts.")
+
+        # ---- Diagnostics
+        st.header("Diagnostics", divider="gray")
+        st.markdown("Tests on what each model leaves unexplained. A p-value **above 0.05** means "
+                    "the test finds no problem.")
+        meaning = {"Ljung-Box": "No pattern left in the errors",
+                   "ARCH": "No volatility clustering left in the errors",
+                   "Jarque-Bera": "Errors follow a normal curve"}
+        rows = fit["tests"].reset_index(names=["Model", "Test"])
+        rows.insert(2, "What it checks", rows["Test"].map(meaning))
+        rows["Result"] = np.where(rows["p-value"] >= 0.05, "✅ No problem found", "⚠️ Fails")
+        table(rows, {"Statistic": "{:.1f}", "p-value": p_cell}, hide_index=True)
+        ols_arch = fit["tests"].loc[("OLS", "ARCH"), "p-value"]
+        garch_arch = fit["tests"].loc[("GARCH", "ARCH"), "p-value"]
+        if ols_arch < 0.05 <= garch_arch:
+            st.markdown("OLS and ARIMA leave volatility clustering in their errors. GARCH "
+                        "removes it, which is its job.")
+
+# --------------------------------------------------------------------------
+# 9. The two races
+# --------------------------------------------------------------------------
 with tab_mean:
-    st.subheader("Race 1: who forecasts the return best?")
-    todo("Mean race", [
-        f"Rolling/expanding out-of-sample forecasts at h = {h} for OLS, ARIMA "
-        "(and ARIMA-GARCH mean) from src/models.py",
-        f"Naive benchmark: ev.naive_mean_forecast(kind='{mean_bench}')",
-        "Scoreboard: ev.mean_scoreboard(...) -> RMSE, MAE, ratios to benchmark, DM stat and p-value",
-        "Extra DM test between the two mean models (OLS vs ARIMA)",
-        "Plain-language verdict: ratio > 1 means the model LOSES to the naive forecast",
-        "Chart: forecasts vs realised returns over the evaluation window",
-        "Chart: ev.cumulative_loss_differential(...) per model, 'who is winning as time goes by'",
-    ])
-    # Wiring once models.py exists, for example:
-    #   actual = evaluation_window[TARGET]
-    #   forecasts = md.mean_forecasts(returns, TARGET, REGRESSORS, n_eval, h, scheme)
-    #   forecasts["Naive"] = ev.naive_mean_forecast(returns[TARGET], kind=mean_bench).loc[actual.index]
-    #   st.dataframe(ev.mean_scoreboard(actual, forecasts, benchmark="Naive", h=h))
+    if frame is None:
+        needs_run()
+    else:
+        st.subheader(f"Who best forecasts the return for {horizon_text}?")
+        st.markdown(f"**{mean_headline}.** {mean_detail}")
+        scoreboard(mean_board, "RMSE ratio", ["RMSE", "MAE"])
 
-# ---- 5.4 Race 2: conditional variance ------------------------------------
+        dm, p = race.ols_vs_arima(actual, mean_fc, h)
+        if np.isnan(p):
+            st.markdown("**OLS against ARIMA:** the two forecasts are identical.")
+        else:
+            st.markdown(
+                f"**OLS against ARIMA:** {'OLS' if dm < 0 else 'ARIMA'} has the smaller "
+                f"errors, {'and' if p < 0.05 else 'but'} the difference is "
+                f"{'' if p < 0.05 else 'not '}significant (DM = {dm:+.2f}, p = {p:.2f}).")
+
+        card("Forecasts against what happened",
+             charts.forecasts_vs_actual(actual, mean_fc), "mean_fc",
+             f"Daily returns have a standard deviation of {actual.std():.1f}%, while the "
+             "forecasts stay close to zero. Almost all of the movement is unpredictable.")
+
+        naive_errors = ev.squared_errors(actual, mean_fc["Naive"])
+        curves = {name: pd.Series(ev.cumulative_loss_differential(
+                      ev.squared_errors(actual, series), naive_errors), index=actual.index)
+                  for name, series in mean_fc.items() if name != "Naive"}
+        colors = charts.DARK_COLORS if f1 else charts.MODEL_COLORS
+        card("Who is winning as time goes by?",
+             formula_one.race_page(curves, colors, f1, mean_headline, 20), "mean_lead",
+             "Graph: running total of the naive forecast's squared error minus the model's. A "
+             "rising line is gaining on the naive forecast; a falling line is losing to it. "
+             "Track: the same race, with the cars in the same order.")
+        if frame["ARIMA_Order"].iloc[0] == "(0, 0, 0)":
+            st.caption("ARIMA(0, 0, 0) and the GARCH mean both forecast a constant average "
+                       "return, so they run close together.")
+
 with tab_vol:
-    st.subheader("Race 2: who forecasts the volatility best?")
-    todo("Volatility race", [
-        f"Rolling/expanding GARCH variance forecasts at h = {h}",
-        "Realised variance proxy: squared daily return (brief FAQ)",
-        f"Naive benchmark: ev.naive_variance_forecast(window={var_bench_window})",
-        "Scoreboard: ev.volatility_scoreboard(...) -> RMSE on variance, QLIKE, ratios, DM on QLIKE",
-        "Chart: forecast volatility vs realised squared returns",
-        "Chart: cumulative QLIKE loss differential vs benchmark",
-    ])
+    if frame is None:
+        needs_run()
+    else:
+        st.subheader(f"Who best forecasts the volatility for {horizon_text}?")
+        st.markdown(f"**{vol_headline}.** {vol_detail}")
+        scoreboard(vol_board, "QLIKE ratio", ["RMSE", "QLIKE"])
+        card("Forecasts against what happened",
+             charts.volatility_vs_actual(realised, vol_fc), "vol_fc",
+             f"Naive is based on the last {var_days} days. One day's move is a very noisy "
+             "measure of true volatility, so no forecast can follow every bar.")
 
-# ---- 5.5 Method notes (helps the report and the video walk-through) -----
-with tab_about:
-    st.subheader("How the race works")
-    todo("Method notes", [
-        "Window scheme and re-estimation at each forecast origin",
-        "Loss functions (RMSE, MAE, QLIKE) and the Diebold-Mariano test written out",
-        "Data source, sample period and download date",
-        "Limitations",
-    ])
+        curve = pd.Series(ev.cumulative_loss_differential(
+            ev.qlike_series(realised, vol_fc["GARCH"]),
+            ev.qlike_series(realised, vol_fc["Naive"])), index=realised.index)
+        colors = charts.DARK_COLORS if f1 else charts.MODEL_COLORS
+        card("Who is winning as time goes by?",
+             formula_one.race_page({"GARCH": curve}, colors, f1, vol_headline, 8),
+             "vol_lead",
+             "Graph: running total of the naive forecast's QLIKE minus GARCH's. A rising line "
+             "means GARCH is gaining on the naive forecast. Track: the same race, with the cars "
+             "in the same order.")

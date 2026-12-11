@@ -1,0 +1,450 @@
+<!--
+The animated race ("Who is winning as time goes by?").
+formula_one.py fills in __DATA__ and __THEME__ and shows this page inside the app.
+Left: each model's cumulative lead over the naive forecast, drawn day by day.
+Right: the same race on a circuit. The cars run in the order of the graph, and the
+further a model falls behind the leader, the bigger its gap on the track.
+-->
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Inter; src: url("/app/static/InterVariable.woff2") format("woff2"); font-weight: 100 900; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 Inter, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  body.light { --bg: #fff; --ink: #191919; --muted: #666; --grid: #e7e7e7; --axis: #c2c2c2; --row: #f5f6f8; --accent: #257de0; --tyre: #222; --outline: #fff; --grass: #dcebd5; --road: #b4b4bd; }
+  body.dark  { --bg: #1f1f2a; --ink: #f5f5f7; --muted: #a9a9b4; --grid: #343442; --axis: #55556a; --row: #2a2a37; --accent: #e10600; --tyre: #000; --outline: #1f1f2a; --grass: #1c3527; --road: #454552; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+  button { font: 600 13px Inter, "Segoe UI", sans-serif; padding: 7px 16px; border-radius: 8px; cursor: pointer; border: 1px solid var(--axis); background: transparent; color: var(--ink); }
+  button.go { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=range] { flex: 1; min-width: 140px; accent-color: var(--accent); }
+  #date { min-width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+  #lights { display: none; gap: 4px; }
+  .dark #lights { display: flex; }
+  #lights i { width: 13px; height: 13px; border-radius: 50%; background: #0b0b0f; border: 1px solid var(--axis); }
+  #lights i.on { background: #ff1e0a; border-color: #ff1e0a; box-shadow: 0 0 8px #ff1e0a; }
+  .main { position: relative; display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; }
+  #graph, #circuit { min-width: 0; height: 340px; }
+  #circuit { border-radius: 10px; background: var(--grass); overflow: hidden; }
+  svg { display: block; width: 100%; height: 100%; }
+  svg text { fill: var(--muted); font-size: 12px; }
+  #tower { position: relative; height: 42px; margin: 12px -8px 0 0; padding: 0; list-style: none; }
+  #tower li { position: absolute; left: 0; top: 0; width: calc(100% / var(--n)); padding-right: 8px; transition: transform .3s; }
+  #tower div { height: 42px; display: flex; align-items: center; gap: 9px; padding-right: 10px; background: var(--row); border-radius: 6px; overflow: hidden; }
+  #tower b { width: 34px; text-align: center; font-weight: 700; }
+  #tower em { width: 4px; height: 22px; border-radius: 2px; }
+  #tower span { flex: 1; font-weight: 600; white-space: nowrap; }
+  #tower small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #winner { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: max-content; max-width: 94%; padding: 22px 44px 18px; text-align: center; color: #fff; background: #15151e; border-radius: 12px; border: 3px solid var(--win); box-shadow: 0 10px 40px rgba(0, 0, 0, .45); overflow: hidden; animation: pop .5s cubic-bezier(.2, 1.6, .4, 1); }
+  #winner[hidden] { display: none; }
+  #winner::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 10px; background: repeating-conic-gradient(#fff 0 25%, #15151e 0 50%) 0 0 / 10px 10px; }
+  #winner strong { display: block; font-size: 30px; line-height: 1.25; font-weight: 800; font-style: italic; letter-spacing: -.01em; }
+  #winner span { color: #b9b9c4; }
+  #winner button { position: absolute; right: 6px; top: 14px; padding: 2px 9px; border: 0; color: #b9b9c4; font-size: 17px; }
+  #confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+  @keyframes pop { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } }
+  @media (max-width: 560px) { .main { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { #tower li { transition: none; } #winner { animation: none; } }
+</style>
+<body class="__THEME__">
+<div class="bar">
+  <button id="start" class="go">▶ Start</button>
+  <button id="stop" disabled>■ Stop</button>
+  <button id="sound" aria-pressed="true"></button>
+  <div id="lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  <input id="day" type="range" min="0" step="1" aria-label="Day of the race">
+  <span id="date"></span>
+</div>
+<div class="main">
+  <div id="graph"><svg role="img" aria-label="Each model's cumulative lead over the naive forecast"></svg></div>
+  <div id="circuit"><svg role="img" aria-label="Race track with the models in race order" viewBox="0 0 400 320"></svg></div>
+  <div id="winner" role="status" hidden><strong></strong><span></span><button aria-label="Close">×</button></div>
+</div>
+<ol id="tower"></ol>
+<script>
+const D = __DATA__;           // {dates: [...], runners: [{name, color, values}], note: "...", seconds: 20}
+// Everyone starts level, on the grid, so the result stays hidden until the race is run
+D.dates.unshift("Start");
+D.runners.forEach(r => r.values.unshift(0));
+const N = D.dates.length;
+const $ = id => document.getElementById(id), svg = document.querySelector("#graph svg");
+const dark = document.body.classList.contains("dark");
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let now = 0, running = false, frame = null, last = 0, lightTimer = null;
+let leader = null, lastPass = 0;
+let X, Y, size = "";
+const span = (v => Math.max(...v) - Math.min(...v))(D.runners.flatMap(r => r.values));
+
+const el = (tag, attrs, text, parent = svg) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) node.setAttribute(k, attrs[k]);
+  if (text != null) node.textContent = text;
+  return parent.appendChild(node);
+};
+
+// A racing car seen from above, facing right, centred on (0, 0)
+function car(color, parent) {
+  const g = el("g", {class: "car"}, null, parent);
+  for (const [x, y, w, h] of [[-17, -12, 10, 6], [-17, 6, 10, 6], [8, -11, 9, 5], [8, 6, 9, 5]])
+    el("rect", {x, y, width: w, height: h, rx: 1.5, fill: "var(--tyre)", stroke: "var(--axis)", "stroke-width": .8}, null, g);
+  el("path", {d: "M-24,-8 h4 v4 L-9,-6.5 L2,-6.5 L8,-3 L21,-2 V-9 h4 V9 h-4 V2 L8,3 L2,6.5 L-9,6.5 L-20,4 v4 h-4 Z",
+              fill: color, stroke: "var(--outline)", "stroke-width": 1, "stroke-linejoin": "round"}, null, g);
+  el("ellipse", {cx: -1, cy: 0, rx: 5, ry: 3, fill: "#111"}, null, g);
+  el("circle", {cx: -2, cy: 0, r: 2, fill: "#fff"}, null, g);
+  g.style.setProperty("--axis", "#8a8a99");        // tyre outline, visible on either theme
+  return g;
+}
+
+function ticks(lo, hi, count) {
+  const raw = (hi - lo) / count, base = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map(m => m * base).find(s => s >= raw);
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+
+function draw() {
+  const W = $("graph").clientWidth, H = $("graph").clientHeight;
+  if (W < 80) return;                     // the tab is hidden
+  const L = 44, R = 22, T = 18, B = 26;
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const all = D.runners.flatMap(r => r.values).concat(0);
+  let lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo || 1) * .1;
+  lo -= pad; hi += pad;
+  X = k => L + k / (N - 1) * (W - L - R);
+  Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+
+  for (const v of ticks(lo, hi, 5)) {
+    el("line", {x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "var(--grid)"});
+    el("text", {x: L - 8, y: Y(v) + 4, "text-anchor": "end"}, v);
+  }
+  const step = Math.max(1, Math.round(N / Math.max(3, Math.floor(W / 130))));
+  for (let k = Math.floor(step / 2); k < N; k += step)
+    el("text", {x: X(k), y: H - 6, "text-anchor": "middle"}, D.dates[k].slice(-8));
+  el("text", {x: L + 6, y: T - 5}, "▲ ahead of naive");
+  el("text", {x: L + 6, y: H - B - 5}, "▼ behind naive");
+
+  // Chequered finishing line
+  const sq = 5;
+  for (let y = T, j = 0; y < H - B; y += sq, j++)
+    for (const c of [0, 1])
+      el("rect", {x: X(N - 1) + c * sq, y, width: sq, height: sq, opacity: .55,
+                  fill: (j + c) % 2 ? "var(--ink)" : "var(--bg)"});
+
+  const clip = el("clipPath", {id: "done"});
+  el("rect", {id: "clip", x: 0, y: 0, width: 0, height: H}, null, clip);
+  const lines = el("g", {"clip-path": "url(#done)"});
+  for (const r of D.runners)
+    el("path", {d: "M" + r.values.map((v, k) => X(k).toFixed(1) + "," + Y(v).toFixed(1)).join("L"),
+                fill: "none", stroke: r.color, "stroke-width": 2, "stroke-linejoin": "round"}, null, lines);
+  for (const r of D.runners)
+    r.dot = el("circle", {r: 5, fill: r.color, stroke: "var(--bg)", "stroke-width": 2});
+  place();
+}
+
+// ---- The circuit: a smooth closed curve through these corners, from the start line
+const CORNERS = [[150, 284], [235, 286], [318, 282], [366, 250], [350, 202], [298, 190], [266, 158],
+                 [304, 126], [356, 102], [350, 54], [296, 34], [234, 56], [196, 104], [144, 108],
+                 [124, 60], [80, 34], [38, 62], [46, 116], [92, 152], [94, 196], [48, 220], [56, 268]];
+const LAPS = D.seconds >= 15 ? 4 : 2;
+let road, roadLength, lapText;
+
+function drawCircuit() {
+  const board = document.querySelector("#circuit svg"), n = CORNERS.length;
+  let d = `M${CORNERS[0]}`;
+  for (let j = 0; j < n; j++) {
+    const [p0, p1, p2, p3] = [-1, 0, 1, 2].map(m => CORNERS[(j + m + n) % n]);
+    d += "C" + [0, 1].map(c => p1[c] + (p2[c] - p0[c]) / 6) + " " +
+               [0, 1].map(c => p2[c] - (p3[c] - p1[c]) / 6) + " " + p2;
+  }
+  const lane = extra => el("path", {d: d + "Z", fill: "none", "stroke-linejoin": "round", ...extra}, null, board);
+  lane({stroke: "#f5f5f7", "stroke-width": 31});                              // kerbs
+  lane({stroke: "#e10600", "stroke-width": 31, "stroke-dasharray": "9 9"});
+  road = lane({stroke: "var(--road)", "stroke-width": 25});
+  lane({stroke: "#ffffff", "stroke-width": 1, "stroke-dasharray": "6 10", opacity: .3});
+  roadLength = road.getTotalLength();
+  for (let row = 0; row < 5; row++)                                           // start line
+    for (const c of [0, 1])
+      el("rect", {x: 147 + c * 5, y: 271.5 + row * 5, width: 5, height: 5, fill: (row + c) % 2 ? "#15151e" : "#fff"}, null, board);
+  lapText = el("text", {x: 214, y: 236, "text-anchor": "middle", style: "font-size:17px;font-weight:700;fill:var(--ink)"}, "", board);
+  // Alternate lanes, so that cars can pass side by side
+  D.runners.forEach((r, j) => { r.car = car(r.color, board); r.lane = j % 2 ? 4.5 : -4.5; });
+}
+
+// Cars follow the order of the graph. dt: seconds since the last frame, or none to jump there
+function moveCars(value, dt) {
+  const spread = span || 1, order = [...D.runners].sort((p, q) => value(q) - value(p));
+  order.forEach((r, rank) => {
+    const target = -(rank * .03 + (value(order[0]) - value(r)) / spread * .12);      // in laps
+    r.gap = dt == null || r.gap == null ? target : r.gap + (target - r.gap) * Math.min(1, dt * 5);
+    const laps = now / (N - 1) * LAPS + r.gap, at = ((laps % 1) + 1) % 1 * roadLength;
+    const half = Math.floor(laps * 2);
+    if (dt == null) r.half = half;
+    else if (half > r.half) {
+      r.half = half;
+      if (half % 2 === 0) nyoom(.32); else if (rank === 0) nyoom(.14);
+    }
+    const a = road.getPointAtLength(at), b = road.getPointAtLength((at + 3) % roadLength);
+    const turn = Math.atan2(b.y - a.y, b.x - a.x);
+    r.car.setAttribute("transform", `translate(${(a.x - Math.sin(turn) * r.lane).toFixed(1)},` +
+      `${(a.y + Math.cos(turn) * r.lane).toFixed(1)}) rotate(${(turn * 180 / Math.PI).toFixed(1)}) scale(.62)`);
+  });
+  lapText.textContent = `Lap ${Math.min(LAPS, Math.floor(now / (N - 1) * LAPS) + 1)} of ${LAPS}`;
+}
+
+function place(dt) {
+  if (!X) return;
+  const k = Math.min(Math.floor(now), N - 1), part = now - k;
+  $("clip").setAttribute("width", X(now));
+  const value = r => r.values[k] + (r.values[Math.min(k + 1, N - 1)] - r.values[k]) * part;
+  for (const r of D.runners) {
+    r.dot.setAttribute("cx", X(now));
+    r.dot.setAttribute("cy", Y(value(r)));
+  }
+  moveCars(value, dt);
+  $("date").textContent = D.dates[k];
+  $("day").value = k;
+  $("day").setAttribute("aria-valuetext", D.dates[k]);
+  const order = [...D.runners].sort((p, q) => q.values[k] - p.values[k]);
+  if (running && leader && order[0] !== leader && performance.now() - lastPass > 700) {
+    lastPass = performance.now();
+    nyoom(.42);                                  // a new leader
+  }
+  leader = order[0];
+  order.forEach((r, place) => {
+    r.row.style.transform = `translateX(${place * 100}%)`;
+    r.row.querySelector("b").textContent = k ? "P" + (place + 1) : "–";
+    const v = r.values[k];
+    r.row.querySelector("small").textContent = !k ? "on the grid" : r.name === "Naive" ? "benchmark" : (v >= 0 ? "+" : "") + v.toFixed(2);
+  });
+}
+
+function tick(t) {
+  if (!running) return;
+  const dt = Math.max(0, t - last) / 1000;
+  now = Math.min(N - 1, now + dt * (N - 1) / D.seconds);
+  last = t;
+  place(dt);
+  if (now >= N - 1) return finish();
+  frame = requestAnimationFrame(tick);
+}
+
+function go() {
+  last = performance.now();
+  tone(0, 880, .5, "square", .12);               // lights out
+  engineOn();
+  nyoom(.4);
+  frame = requestAnimationFrame(tick);
+}
+
+function finish() {
+  stop();
+  const best = [...D.runners].sort((p, q) => q.values[N - 1] - p.values[N - 1])[0];
+  const box = $("winner");
+  box.style.setProperty("--win", best.color);
+  box.querySelector("strong").textContent = "🏆 WINNER: " + best.name.toUpperCase();
+  box.querySelector("span").textContent = D.note;
+  box.hidden = false;
+  nyoom(.4);
+  setTimeout(fanfare, 500);
+  if (!calm) confetti(best.color);
+}
+
+function confetti(color) {
+  const canvas = document.body.appendChild(document.createElement("canvas"));
+  canvas.id = "confetti";
+  const W = canvas.width = innerWidth, H = canvas.height = innerHeight, g = canvas.getContext("2d");
+  const colors = [color, color, "#ffd23f", "#ffffff", "#e10600", "#338ced"];
+  const bits = Array.from({length: 170}, () => ({
+    x: Math.random() * W, y: -20 - Math.random() * H * .8, vx: (Math.random() - .5) * 90,
+    vy: 130 + Math.random() * 190, size: 5 + Math.random() * 6, turn: Math.random() * 6,
+    spin: (Math.random() - .5) * 9, color: colors[Math.floor(Math.random() * colors.length)]}));
+  const born = performance.now();
+  let before = born;
+  (function fall(t) {
+    const dt = Math.min(.05, Math.max(0, t - before) / 1000);
+    before = t;
+    g.clearRect(0, 0, W, H);
+    for (const b of bits) {
+      b.x += b.vx * dt; b.y += b.vy * dt; b.turn += b.spin * dt;
+      g.save(); g.translate(b.x, b.y); g.rotate(b.turn);
+      g.fillStyle = b.color; g.fillRect(-b.size / 2, -b.size / 4, b.size, b.size / 2); g.restore();
+    }
+    if (t - born < 5000) requestAnimationFrame(fall); else canvas.remove();
+  })(born);
+}
+
+// ---- Sound: made in the browser, so there are no audio files to load
+let audio = null, volume = null, engine = null, soundOn = true;
+try { soundOn = localStorage.getItem("race-sound") !== "off"; } catch (e) { /* storage blocked */ }
+
+function wakeAudio() {                           // browsers only allow sound after a click
+  if (!audio) {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    audio = new Audio();
+    volume = audio.createGain();
+    volume.gain.value = soundOn ? .6 : 0;
+    volume.connect(audio.createDynamicsCompressor()).connect(audio.destination);
+  }
+  audio.resume();
+}
+
+function tone(delay, pitch, length, shape, loud) {
+  if (!audio) return;
+  const t = audio.currentTime + delay, osc = audio.createOscillator(), gain = audio.createGain();
+  osc.type = shape; osc.frequency.value = pitch;
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(loud, t + .01);
+  gain.gain.exponentialRampToValueAtTime(.001, t + length);
+  osc.connect(gain).connect(volume);
+  osc.start(t); osc.stop(t + length);
+}
+
+function noise(delay, length, pitch, loud) {     // whoosh or crowd
+  if (!audio) return;
+  const t = audio.currentTime + delay, size = Math.ceil(audio.sampleRate * length);
+  const buffer = audio.createBuffer(1, size, audio.sampleRate), data = buffer.getChannelData(0);
+  for (let j = 0; j < size; j++) data[j] = Math.random() * 2 - 1;
+  const src = audio.createBufferSource(), band = audio.createBiquadFilter(), gain = audio.createGain();
+  src.buffer = buffer; band.type = "bandpass"; band.frequency.value = pitch; band.Q.value = .8;
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(loud, t + length * .3);
+  gain.gain.linearRampToValueAtTime(0, t + length);
+  src.connect(band).connect(gain).connect(volume);
+  src.start(t);
+}
+
+// Nyooom: a car flying past. The pitch falls as it goes by (the Doppler effect), the
+// volume swells and fades, and the sound crosses from one speaker to the other.
+let lastNyoom = 0;
+function nyoom(loud = .3) {
+  if (!audio || performance.now() - lastNyoom < 110) return;
+  lastNyoom = performance.now();
+  const t = audio.currentTime + .02, length = 1.3 + Math.random() * .9, points = 90;
+  const high = 430 + Math.random() * 260, low = high * (.42 + Math.random() * .12);
+  const pass = .36 + Math.random() * .1;                      // when it goes by
+  const pitch = [], level = [], bright = [];
+  for (let j = 0; j < points; j++) {
+    const x = j / (points - 1) - pass, near = 1 / (1 + (x / .13) ** 2);
+    pitch.push(high * (1 + .06 * j / points) - (high - low) / (1 + Math.exp(-x * 17)));
+    level.push(loud * near * Math.min(1, j / 8, (points - 1 - j) / 14));
+    bright.push(500 + 3600 * near);
+  }
+  const out = audio.createGain(), filter = audio.createBiquadFilter();
+  out.gain.setValueCurveAtTime(new Float32Array(level), t, length);
+  filter.type = "lowpass"; filter.Q.value = 1.5;
+  filter.frequency.setValueCurveAtTime(new Float32Array(bright), t, length);
+  for (const [shape, ratio, share] of [["sawtooth", 1, .5], ["sawtooth", 1.012, .4], ["square", .5, .3], ["sawtooth", 2.01, .12]]) {
+    const osc = audio.createOscillator(), mix = audio.createGain();
+    osc.type = shape; mix.gain.value = share;
+    osc.frequency.setValueCurveAtTime(new Float32Array(pitch.map(p => p * ratio)), t, length);
+    osc.connect(mix).connect(filter);
+    osc.start(t); osc.stop(t + length);
+  }
+  noise(pass * length - .3, .7, 1500, loud * .5);             // rush of air
+  const end = engine ? engine.out : volume;
+  filter.connect(out);
+  if (audio.createStereoPanner) {
+    const pan = audio.createStereoPanner(), side = Math.random() < .5 ? -.9 : .9;
+    pan.pan.setValueAtTime(side, t);
+    pan.pan.linearRampToValueAtTime(-side, t + length);
+    out.connect(pan).connect(end);
+  } else out.connect(end);
+}
+
+function engineOn() {                            // distant rumble under the passing cars
+  if (!audio || engine) return;
+  const size = audio.sampleRate * 4, buffer = audio.createBuffer(1, size, audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let j = 0, v = 0; j < size; j++) data[j] = (v = v * .985 + (Math.random() * 2 - 1) * .06);
+  const out = audio.createGain(), src = audio.createBufferSource(), low = audio.createBiquadFilter(), soft = audio.createGain();
+  src.buffer = buffer; src.loop = true;
+  low.type = "lowpass"; low.frequency.value = 180;
+  soft.gain.value = .25;
+  src.connect(low).connect(soft).connect(out).connect(volume);
+  src.start();
+  engine = {out, parts: [src]};
+}
+
+function engineOff() {
+  if (!engine) return;
+  const t = audio.currentTime;
+  engine.out.gain.setTargetAtTime(0, t, .12);
+  engine.parts.forEach(p => p.stop(t + .8));
+  engine = null;
+}
+
+function fanfare() {
+  [[0, 523], [.16, 659], [.32, 784], [.48, 1047], [.8, 784], [.96, 1047]].forEach(([when, pitch], j) =>
+    tone(when, pitch, j === 5 ? 1.1 : .22, "triangle", .35));
+  noise(.2, 3.5, 900, .35);                      // the crowd
+}
+
+function showSound() {
+  $("sound").textContent = soundOn ? "🔊 Sound on" : "🔇 Sound off";
+  $("sound").setAttribute("aria-pressed", soundOn);
+  if (volume) volume.gain.value = soundOn ? .6 : 0;
+}
+
+$("sound").onclick = () => {
+  soundOn = !soundOn;
+  try { localStorage.setItem("race-sound", soundOn ? "on" : "off"); } catch (e) { /* storage blocked */ }
+  showSound();
+};
+showSound();
+
+function clearWinner() {
+  $("winner").hidden = true;
+  document.querySelectorAll("#confetti").forEach(c => c.remove());
+}
+$("winner").querySelector("button").onclick = clearWinner;
+
+// The browser pauses the animation when this tab is hidden: silence the engine too
+setInterval(() => { if (engine && performance.now() - last > 900) stop(); }, 400);
+
+function start() {
+  if (running) return;
+  running = true;
+  wakeAudio();
+  clearWinner();
+  $("start").disabled = true; $("stop").disabled = false;
+  const fresh = now === 0 || now >= N - 1;
+  if (fresh) { now = 0; place(); }
+  if (!(dark && fresh)) return go();
+  const bulbs = [...$("lights").children];       // five lights, then away
+  let lit = 0;
+  lightTimer = setInterval(() => {
+    if (lit < 5) { tone(0, 440, .16, "square", .1); return bulbs[lit++].classList.add("on"); }
+    clearInterval(lightTimer); bulbs.forEach(b => b.classList.remove("on")); go();
+  }, 350);
+}
+
+function stop() {
+  running = false;
+  cancelAnimationFrame(frame); clearInterval(lightTimer);
+  engineOff();
+  [...$("lights").children].forEach(b => b.classList.remove("on"));
+  $("start").disabled = false; $("stop").disabled = true;
+}
+
+for (const r of D.runners) {                     // timing tower
+  r.row = $("tower").appendChild(document.createElement("li"));
+  const stripe = document.createElement("em"), name = document.createElement("span");
+  stripe.style.background = r.color; name.textContent = r.name;
+  const box = r.row.appendChild(document.createElement("div"));
+  box.append(document.createElement("b"), stripe, name, document.createElement("small"));
+}
+$("tower").style.setProperty("--n", D.runners.length);
+drawCircuit();
+$("day").max = N - 1;
+$("day").oninput = e => { stop(); clearWinner(); now = +e.target.value; place(); };
+$("start").onclick = start;
+$("stop").onclick = stop;
+new ResizeObserver(() => {
+  const s = $("graph").clientWidth + "x" + $("graph").clientHeight;
+  if (s !== size) { size = s; draw(); }
+}).observe($("graph"));
+</script>
+</body>
