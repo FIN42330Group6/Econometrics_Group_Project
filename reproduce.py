@@ -9,11 +9,11 @@ Run from the repo root, after  pip install -r requirements.txt :
 
 Steps (each one is a script the app also relies on, so the numbers match by
 construction, brief Section 6.2):
-    1. Data         Dashboard/Data_Source.py  rebuilds csv/prices.csv and
+    1. Data         analysis/data_source.py  rebuilds csv/prices.csv and
                     csv/log_returns.csv from the frozen csv/raw_prices.csv
-    2. Data checks  Dashboard/Reproduce.py    stationarity (ADF), normality (JB), charts
-    3. Models       Dashboard/Quant.py        OLS, ARIMA and GARCH forecasts for h = 1 and 5,
-                    rolling and expanding windows, scored with Dashboard/evaluation.py
+    2. Data checks  analysis/data_checks.py  stationarity (ADF), normality (JB), charts
+    3. Models       analysis/quant.py        OLS, ARIMA and GARCH forecasts for h = 1 and 5,
+                    rolling and expanding windows, scored with analysis/evaluation.py
     4. Results      prints csv/Race_Scoreboards.csv, race by race
 
 The full run re-estimates ARIMA and GARCH at every forecast origin, so it takes
@@ -30,9 +30,9 @@ from pathlib import Path
 os.environ.setdefault("MPLBACKEND", "Agg")   # save charts to files instead of opening windows
 
 ROOT = Path(__file__).resolve().parent
-DASHBOARD = ROOT / "Dashboard"
+ANALYSIS = ROOT / "analysis"
 SCOREBOARDS = ROOT / "csv" / "Race_Scoreboards.csv"
-sys.path.insert(0, str(DASHBOARD))           # so Quant.py can import evaluation.py
+sys.path.insert(0, str(ANALYSIS))           # so quant.py can import evaluation.py
 
 import pandas as pd  # noqa: E402
 
@@ -60,7 +60,7 @@ def print_scoreboards(path=SCOREBOARDS):
 
 if __name__ == "__main__":
     if "--skip-models" not in sys.argv:
-        run_step(1, "Data", DASHBOARD / "Data_Source.py")
-        run_step(2, "Data checks", DASHBOARD / "Reproduce.py")
-        run_step(3, "Models and forecast evaluation", DASHBOARD / "Quant.py")
+        run_step(1, "Data", ANALYSIS / "data_source.py")
+        run_step(2, "Data checks", ANALYSIS / "data_checks.py")
+        run_step(3, "Models and forecast evaluation", ANALYSIS / "quant.py")
     print_scoreboards()

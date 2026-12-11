@@ -1,18 +1,20 @@
 """
-App.py: the Streamlit front end of our project, The Forecasting Grand Prix.
+streamlit_app.py: the Streamlit front end of our project, The Forecasting Grand Prix.
 
 How to run (from the repo root):
     pip install -r requirements.txt
-    streamlit run Dashboard/App.py
+    streamlit run dashboard/streamlit_app.py
 
-This file only builds the interface. The rest of the Dashboard folder:
-    Data_Source.py      downloads the data and builds the CSV files
-    Reproduce.py        descriptive statistics and charts, without the app
-    Quant.py            the models and the day-by-day forecasts
-    evaluation.py       losses, ratios and the Diebold-Mariano test
-    app/race.py         loads or runs the forecasts and scores the two races
-    app/charts.py       every chart
-    app/formula_one.py  the Formula 1 theme, the tables and the animated race
+This file only builds the interface. The econometrics is in the analysis folder:
+    analysis/data_source.py        downloads the data and builds the CSV files
+    analysis/data_checks.py        descriptive statistics and charts, without the app
+    analysis/quant.py              the models and the day-by-day forecasts
+    analysis/evaluation.py         losses, ratios and the Diebold-Mariano test
+and the rest of the website is in the dashboard folder:
+    components/race.py             loads or runs the forecasts and scores the two races
+    components/charts.py           every chart
+    components/events.py           the market events marked on the charts
+    components/formula_one.py      the Formula 1 theme, the tables and the animated race
 """
 
 # --------------------------------------------------------------------------
@@ -40,15 +42,15 @@ from statsmodels.stats.diagnostic import het_arch  # noqa: E402
 from statsmodels.stats.stattools import jarque_bera  # noqa: E402
 from statsmodels.tsa.stattools import adfuller  # noqa: E402
 
-HERE = Path(__file__).resolve().parent      # the Dashboard folder
+HERE = Path(__file__).resolve().parent      # the dashboard folder
 DATA_DIR = HERE.parent / "csv"
-for folder in (HERE, HERE / "app"):         # our own modules
+for folder in (HERE.parent / "analysis", HERE / "components"):   # our own modules
     sys.path.insert(0, str(folder))
 
 st.set_page_config(page_title="The Forecasting Grand Prix", page_icon="🏎️", layout="wide")
 
 if not all((DATA_DIR / name).exists() for name in ("prices.csv", "log_returns.csv")):
-    st.error("Data files not found in csv/. Run `python Dashboard/Data_Source.py` first.")
+    st.error("Data files not found in csv/. Run `python analysis/data_source.py` first.")
     st.stop()
 
 import charts  # noqa: E402
@@ -59,7 +61,7 @@ import race  # noqa: E402
 from race import quant  # noqa: E402
 
 TARGET, REGRESSORS = race.TARGET, quant.REGRESSORS
-SCALE = 100             # Quant.py multiplies returns by this before fitting GARCH
+SCALE = 100             # quant.py multiplies returns by this before fitting GARCH
 UNITS = {"Albemarle Corp": "%", "S&P 500": "%", "Copper Futures": "%", "VIX": "points"}
 PRICE_UNITS = {"Albemarle Corp": "US$", "S&P 500": "US$",
                "Copper Futures": "US$ per lb", "VIX": "index points"}
@@ -81,7 +83,7 @@ def load_data():
 
 @st.cache_data
 def describe_data(prices, returns):
-    """Descriptive statistics and ADF tests, as in Reproduce.py."""
+    """Descriptive statistics and ADF tests, as in data_checks.py."""
     summary, adf = {}, {"Prices": {}, "Returns": {}}
     for name in returns.columns:
         series = returns[name]
@@ -102,7 +104,7 @@ def describe_data(prices, returns):
 
 @st.cache_data(show_spinner="Fitting the models on the estimation window...")
 def fit_models(horizon, n_eval):
-    """Fit all three models on the estimation window only, using Quant.py."""
+    """Fit all three models on the estimation window only, using quant.py."""
     _, train, _ = race.samples(horizon, n_eval)
 
     ols = quant.fit_ols(train)

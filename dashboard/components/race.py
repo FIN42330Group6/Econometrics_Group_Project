@@ -1,17 +1,17 @@
 """
-race.py: the link between the models (Quant.py), the scoring
-(evaluation.py) and the interface (App.py).
+race.py: the link between the models (quant.py), the scoring
+(evaluation.py) and the interface (streamlit_app.py).
 
 It contains no econometrics of its own. Forecasts come from
-Quant.generate_forecasts and every score comes from evaluation.py, so the app
+quant.generate_forecasts and every score comes from evaluation.py, so the app
 shows the same numbers as the scripts by construction (brief 6.2).
 
 Re-estimating the models every day is slow (several minutes for a long
 evaluation window), so finished runs are kept as CSV files:
-  * 250 days: csv/Forecasts_h1.csv and _h5.csv, written by Quant.py
+  * 250 days: csv/Forecasts_h1.csv and _h5.csv, written by quant.py
   * other lengths: csv/app_runs/, written by this module
 
-To build the saved runs for the longer windows:  python Dashboard/app/race.py
+To build the saved runs for the longer windows:  python dashboard/components/race.py
 """
 
 import hashlib
@@ -19,17 +19,17 @@ import sys
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")      # Quant.py imports pyplot: never open a window from the app
+matplotlib.use("Agg")      # quant.py imports pyplot: never open a window from the app
 import numpy as np
 import pandas as pd
 
-DASHBOARD = Path(__file__).resolve().parents[1]      # holds Quant.py and evaluation.py
-ROOT = DASHBOARD.parent
-if str(DASHBOARD) not in sys.path:
-    sys.path.insert(0, str(DASHBOARD))
+ROOT = Path(__file__).resolve().parents[2]           # the project folder
+ANALYSIS = ROOT / "analysis"                         # holds quant.py and evaluation.py
+if str(ANALYSIS) not in sys.path:
+    sys.path.insert(0, str(ANALYSIS))
 
 import evaluation as ev  # noqa: E402
-import Quant as quant  # noqa: E402
+import quant  # noqa: E402
 
 CSV_DIR = ROOT / "csv"
 RUN_DIR = CSV_DIR / "app_runs"
@@ -37,8 +37,8 @@ RUN_DIR = CSV_DIR / "app_runs"
 TARGET = quant.TARGET
 HORIZONS = [1, 5]
 WINDOWS = ["rolling", "expanding"]
-ESTIMATION_DAYS = 750          # initial_window default in Quant.split_data
-BASE_EVAL = 250                # evaluation window used by Quant.py
+ESTIMATION_DAYS = 750          # initial_window default in quant.split_data
+BASE_EVAL = 250                # evaluation window used by quant.py
 EVAL_OPTIONS = range(250, 1001, 50)      # evaluation windows offered in the app
 COMPARE_EVALS = [250, 500, 750, 1000]    # the ones compared side by side
 SIGNIFICANCE = 0.05
@@ -48,7 +48,7 @@ SIGNIFICANCE = 0.05
 # 1. Samples and forecasts
 # --------------------------------------------------------------------------
 def samples(horizon, n_eval):
-    """(data, train, test) exactly as Quant.generate_forecasts builds them."""
+    """(data, train, test) exactly as quant.generate_forecasts builds them."""
     data = quant.prepare_data(quant.rets, horizon)
     train, test = quant.split_data(data, evaluation_window=n_eval, horizon=horizon)
     return data, train, test
@@ -56,9 +56,9 @@ def samples(horizon, n_eval):
 
 def _fingerprint():
     """Short code that changes when the models or the data change, so that a
-    saved run from an older version of Quant.py is never shown by mistake."""
+    saved run from an older version of quant.py is never shown by mistake."""
     digest = hashlib.md5()
-    digest.update((DASHBOARD / "Quant.py").read_bytes().replace(b"\r\n", b"\n"))
+    digest.update((ANALYSIS / "quant.py").read_bytes().replace(b"\r\n", b"\n"))
     # Six decimals: rebuilding the CSV changes the returns by rounding noise only
     digest.update(quant.rets.to_csv(float_format="%.6f", lineterminator="\n").encode())
     return digest.hexdigest()[:8]

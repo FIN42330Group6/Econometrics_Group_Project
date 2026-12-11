@@ -4,7 +4,7 @@ evaluation.py: the Model Validation layer of our Forecasting Horserace.
 Owner: Daniel Alvarez (Model Validation Lead)
 
 This module scores forecasts. It does not fit any model: it receives the
-realised values and the forecasts produced by models.py, and answers:
+realised values and the forecasts produced by quant.py, and answers:
     1. How large are each model's errors?        (loss functions)
     2. Does the model beat the naive forecast?   (loss ratios)
     3. Is the difference real or just noise?     (Diebold-Mariano test)
@@ -14,7 +14,7 @@ ourselves. Every function has its formula in the docstring, and
 tests/test_evaluation.py checks each one against small hand-worked examples:
 run  python tests/test_evaluation.py  after any change.
 
-TEAM, PLEASE READ: interface contract with models.py
+TEAM, PLEASE READ: interface contract with quant.py
 -------------------------------------------------------------------------
 * Realised values and forecasts are pandas Series (or arrays) of the SAME
   length, aligned on the same dates.

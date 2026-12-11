@@ -20,10 +20,10 @@ os.makedirs(CHART_DIR, exist_ok = True)
 prices_file = os.path.join(CSV_DIR, "prices.csv")
 log_returns = os.path.join(CSV_DIR, "log_returns.csv")
 
-# Build the datasets with Data_Source.py if they don't exist yet
+# Build the datasets with data_source.py if they don't exist yet
 if not (os.path.exists(prices_file) and os.path.exists(log_returns)):
     import runpy
-    runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Data_Source.py"))
+    runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data_source.py"))
 
 # Columns are already renamed (Albemarle Corp, S&P 500, Copper Futures, VIX)
 px = pd.read_csv(prices_file, index_col=0, parse_dates=True)

@@ -34,12 +34,12 @@ prices_file = os.path.join(CSV_DIR, "prices.csv")
 log_returns = os.path.join(CSV_DIR, "log_returns.csv")
 
 if not (os.path.exists(prices_file) and os.path.exists(log_returns)):
-    runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Data_Source.py"), run_name = "__main__")
+    runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data_source.py"), run_name = "__main__")
 
 rets = pd.read_csv(log_returns, index_col=0, parse_dates=True).sort_index() #import log returns dataset
 
 # Reuse the project's common scoring functions for the mean and volatility races.
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # this folder, which holds evaluation.py
 import evaluation as ev
 
 

@@ -7,7 +7,7 @@ Each date below is one of the largest moves in our own data (csv/log_returns.csv
 inside the longest evaluation window the app offers. The causes must be checked
 against a news source before they are quoted in the report.
 
-Usage in App.py:
+Usage in streamlit_app.py:
     import events
     fig = events.add_events(charts.forecasts_vs_actual(actual, mean_fc),
                             actual.index.min(), actual.index.max())

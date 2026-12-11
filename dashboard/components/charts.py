@@ -17,7 +17,7 @@ INK, MUTED, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 REALISED = "#c2c2c2"                      # what actually happened
 RED, NEUTRAL, GREEN = "#d03b3b", "#f2f2f2", "#1e8e3e"         # heat maps
 
-# One colour per data series: the same as in Reproduce.py (tab:blue, tab:orange...)
+# One colour per data series: the same as in data_checks.py (tab:blue, tab:orange...)
 SERIES_COLORS = {"Albemarle Corp": "#1f77b4", "S&P 500": "#ff7f0e",
                  "Copper Futures": "#2ca02c", "VIX": "#d62728"}
 TARGET_COLOR = SERIES_COLORS["Albemarle Corp"]

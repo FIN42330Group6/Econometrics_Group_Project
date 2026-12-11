@@ -16,7 +16,7 @@ weight = "100 900"
 style = "normal"
 
 [server]
-enableStaticServing = true       # serves the Inter font from Dashboard/static
+enableStaticServing = true       # serves the Inter font from dashboard/static
 
 [browser]
 gatherUsageStats = false
