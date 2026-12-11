@@ -52,6 +52,7 @@ if not all((DATA_DIR / name).exists() for name in ("prices.csv", "log_returns.cs
     st.stop()
 
 import charts  # noqa: E402
+import events  # noqa: E402
 import evaluation as ev  # noqa: E402
 import formula_one  # noqa: E402
 import race  # noqa: E402
@@ -319,7 +320,7 @@ horizon_text = "tomorrow" if h == 1 else f"{h} days ahead"
 # --------------------------------------------------------------------------
 # 5. Header, and the forecasts for these settings
 # --------------------------------------------------------------------------
-st.title("The Forecasting Grand Prix")
+st.title("🏎️ The Forecasting Grand Prix")
 if f1:
     st.html('<div class="chequer"></div>')
 st.markdown(f"Can econometric models forecast **{TARGET}**, the lithium producer, better than "
@@ -598,22 +599,8 @@ with tab_mean:
     else:
         st.subheader(f"Who best forecasts the return for {horizon_text}?")
         st.markdown(f"**{mean_headline}.** {mean_detail}")
-        scoreboard(mean_board, "RMSE ratio", ["RMSE", "MAE"])
 
-        dm, p = race.ols_vs_arima(actual, mean_fc, h)
-        if np.isnan(p):
-            st.markdown("**OLS against ARIMA:** the two forecasts are identical.")
-        else:
-            st.markdown(
-                f"**OLS against ARIMA:** {'OLS' if dm < 0 else 'ARIMA'} has the smaller "
-                f"errors, {'and' if p < 0.05 else 'but'} the difference is "
-                f"{'' if p < 0.05 else 'not '}significant (DM = {dm:+.2f}, p = {p:.2f}).")
-
-        card("Forecasts against what happened",
-             charts.forecasts_vs_actual(actual, mean_fc), "mean_fc",
-             f"Daily returns have a standard deviation of {actual.std():.1f}%, while the "
-             "forecasts stay close to zero. Almost all of the movement is unpredictable.")
-
+        # 1. The race first
         naive_errors = ev.squared_errors(actual, mean_fc["Naive"])
         curves = {name: pd.Series(ev.cumulative_loss_differential(
                       ev.squared_errors(actual, series), naive_errors), index=actual.index)
@@ -628,18 +615,32 @@ with tab_mean:
             st.caption("ARIMA(0, 0, 0) and the GARCH mean both forecast a constant average "
                        "return, so they run close together.")
 
+        # 2. Then the results
+        scoreboard(mean_board, "RMSE ratio", ["RMSE", "MAE"])
+
+        dm, p = race.ols_vs_arima(actual, mean_fc, h)
+        if np.isnan(p):
+            st.markdown("**OLS against ARIMA:** the two forecasts are identical.")
+        else:
+            st.markdown(
+                f"**OLS against ARIMA:** {'OLS' if dm < 0 else 'ARIMA'} has the smaller "
+                f"errors, {'and' if p < 0.05 else 'but'} the difference is "
+                f"{'' if p < 0.05 else 'not '}significant (DM = {dm:+.2f}, p = {p:.2f}).")
+
+        card("Forecasts against what happened",
+             events.add_events(charts.forecasts_vs_actual(actual, mean_fc),
+                               actual.index.min(), actual.index.max()), "mean_fc",
+             f"Daily returns have a standard deviation of {actual.std():.1f}%, while the "
+             "forecasts stay close to zero. Almost all of the movement is unpredictable.")
+
 with tab_vol:
     if frame is None:
         needs_run()
     else:
         st.subheader(f"Who best forecasts the volatility for {horizon_text}?")
         st.markdown(f"**{vol_headline}.** {vol_detail}")
-        scoreboard(vol_board, "QLIKE ratio", ["RMSE", "QLIKE"])
-        card("Forecasts against what happened",
-             charts.volatility_vs_actual(realised, vol_fc), "vol_fc",
-             f"Naive is based on the last {var_days} days. One day's move is a very noisy "
-             "measure of true volatility, so no forecast can follow every bar.")
 
+        # 1. The race first
         curve = pd.Series(ev.cumulative_loss_differential(
             ev.qlike_series(realised, vol_fc["GARCH"]),
             ev.qlike_series(realised, vol_fc["Naive"])), index=realised.index)
@@ -650,3 +651,11 @@ with tab_vol:
              "Graph: running total of the naive forecast's QLIKE minus GARCH's. A rising line "
              "means GARCH is gaining on the naive forecast. Track: the same race, with the cars "
              "in the same order.")
+
+        # 2. Then the results
+        scoreboard(vol_board, "QLIKE ratio", ["RMSE", "QLIKE"])
+        card("Forecasts against what happened",
+             events.add_events(charts.volatility_vs_actual(realised, vol_fc),
+                               realised.index.min(), realised.index.max()), "vol_fc",
+             f"Naive is based on the last {var_days} days. One day's move is a very noisy "
+             "measure of true volatility, so no forecast can follow every bar.")
