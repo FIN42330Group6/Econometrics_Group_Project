@@ -1,0 +1,82 @@
+                            OLS Regression Results                            
+==============================================================================
+Dep. Variable:         Albemarle Corp   R-squared:                       0.005
+Model:                            OLS   Adj. R-squared:                  0.001
+Method:                 Least Squares   F-statistic:                     1.201
+Date:                Fri, 11 Dec 2026   Prob (F-statistic):              0.308
+Time:                        10:56:00   Log-Likelihood:                -2004.5
+No. Observations:                 750   AIC:                             4017.
+Df Residuals:                     746   BIC:                             4036.
+Df Model:                           3                                         
+Covariance Type:            nonrobust                                         
+==============================================================================
+                 coef    std err          t      P>|t|      [0.025      0.975]
+------------------------------------------------------------------------------
+const         -0.1150      0.129     -0.890      0.374      -0.369       0.139
+SPY_Lag       -0.2737      0.202     -1.355      0.176      -0.670       0.123
+Copper_Lag    -0.0465      0.072     -0.647      0.518      -0.187       0.095
+VIX_Lag       -0.2109      0.115     -1.832      0.067      -0.437       0.015
+==============================================================================
+Omnibus:                       60.305   Durbin-Watson:                   2.142
+Prob(Omnibus):                  0.000   Jarque-Bera (JB):              247.653
+Skew:                          -0.228   Prob(JB):                     1.67e-54
+Kurtosis:                       5.778   Cond. No.                         3.65
+==============================================================================
+
+Notes:
+[1] Standard Errors assume that the covariance matrix of the errors is correctly specified.
+
+                               SARIMAX Results                                
+==============================================================================
+Dep. Variable:                      y   No. Observations:                  750
+Model:                          ARIMA   Log Likelihood               -2006.342
+Date:                Fri, 11 Dec 2026   AIC                           4016.683
+Time:                        10:56:00   BIC                           4025.924
+Sample:                             0   HQIC                          4020.244
+                                - 750                                         
+Covariance Type:                  opg                                         
+==============================================================================
+                 coef    std err          z      P>|z|      [0.025      0.975]
+------------------------------------------------------------------------------
+const         -0.1367      0.129     -1.060      0.289      -0.390       0.116
+sigma2        12.3337      0.417     29.582      0.000      11.517      13.151
+===================================================================================
+Ljung-Box (L1) (Q):                   4.73   Jarque-Bera (JB):               238.49
+Prob(Q):                              0.03   Prob(JB):                         0.00
+Heteroskedasticity (H):               1.81   Skew:                            -0.24
+Prob(H) (two-sided):                  0.00   Kurtosis:                         5.72
+===================================================================================
+
+Warnings:
+[1] Covariance matrix calculated using the outer product of gradients (complex-step).
+
+                        Constant Mean - GARCH Model Results                         
+====================================================================================
+Dep. Variable:               Albemarle Corp   R-squared:                       0.000
+Mean Model:                   Constant Mean   Adj. R-squared:                  0.000
+Vol Model:                            GARCH   Log-Likelihood:               -5421.53
+Distribution:      Standardized Student's t   AIC:                           10853.1
+Method:                  Maximum Likelihood   BIC:                           10876.2
+                                              No. Observations:                  750
+Date:                      Fri, Dec 11 2026   Df Residuals:                      749
+Time:                              10:56:00   Df Model:                            1
+                               Mean Model                               
+========================================================================
+                 coef    std err          t      P>|t|  95.0% Conf. Int.
+------------------------------------------------------------------------
+mu           -12.0583     11.772     -1.024      0.306 [-35.131, 11.014]
+                              Volatility Model                              
+============================================================================
+                 coef    std err          t      P>|t|      95.0% Conf. Int.
+----------------------------------------------------------------------------
+omega      6.1670e+04  2.869e+04      2.150  3.159e-02 [5.439e+03,1.179e+05]
+alpha[1]       0.1427  4.801e-02      2.972  2.957e-03   [4.860e-02,  0.237]
+beta[1]        0.3614      0.241      1.502      0.133     [ -0.110,  0.833]
+                              Distribution                              
+========================================================================
+                 coef    std err          t      P>|t|  95.0% Conf. Int.
+------------------------------------------------------------------------
+nu             5.7264      1.152      4.969  6.730e-07 [  3.468,  7.985]
+========================================================================
+
+Covariance estimator: robust

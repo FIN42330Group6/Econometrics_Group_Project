@@ -1,6 +1,7 @@
 ## import libraries
 import os
 import runpy
+import sys
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -36,6 +37,10 @@ if not (os.path.exists(prices_file) and os.path.exists(log_returns)):
     runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Data_Source.py"), run_name = "__main__")
 
 rets = pd.read_csv(log_returns, index_col=0, parse_dates=True).sort_index() #import log returns dataset
+
+# Reuse the project's common scoring functions for the mean and volatility races.
+sys.path.insert(0, os.path.join(ROOT, "src"))
+import evaluation as ev
 
 
 ## Define model variables
@@ -247,7 +252,8 @@ def generate_forecasts(rets, evaluation_window = 250, horizon = 1, window_type =
             garch = fit_garch(sample, garch_name, scale)
             if garch.convergence_flag != 0:
                 raise RuntimeError(f"GARCH failed to converge at {data.index[origin]}")
-            variance = ( garch.forecast(horizon = horizon, reindex = False).variance.iloc[-1, -1]/ scale ** 2)
+            garch_forecast = garch.forecast(horizon=horizon, reindex=False)
+            variance = garch_forecast.variance.iloc[-1, -1] / scale ** 2
             #naive benchmarks
             naive_mean = 0
             naive_variance = (sample[TARGET].tail(20)** 2).mean()
@@ -315,15 +321,165 @@ if __name__ == "__main__":
         print(forecasts.head())
         forecasts.to_csv(os.path.join(CSV_DIR, f"Forecasts_h{horizon}.csv"))
         all_forecasts.append(forecasts)
-        all_forecasts.to_csv(os.path.join(CSV_DIR, "all_forecasts.csv"))
 
-print("Forecasting Complete")
-print("\nTotal forecasts:", len(all_forecasts))
-print("\nResults saved in:", CSV_DIR)
+    combined_forecasts = pd.concat(all_forecasts)
+    combined_forecasts.to_csv(os.path.join(CSV_DIR, "all_forecasts.csv"))
 
+    # Score the two separate races on the same held-out dates. At horizon h,
+    # each forecast for date t is made using information available through t-h.
+    returns = rets[TARGET]
+    mean_benchmark = ev.naive_mean_forecast(returns, kind="zero")
+    scoreboards = []
+    mean_dm_comparisons = []
+    for horizon in horizons:
+        # The benchmark also has to respect the horizon: for h=5, it can only
+        # use returns through t-5 when forecasting date t.
+        variance_benchmark = ev.naive_variance_forecast(
+            returns, window=20, h=horizon
+        )
+        horizon_data = prepare_data(rets, horizon)
+        _, evaluation = split_data(
+            horizon_data, evaluation_window=evaluation_window, horizon=horizon
+        )
+        actual = evaluation[TARGET]
+        mean_naive = mean_benchmark.reindex(actual.index)
+        variance_naive = variance_benchmark.reindex(actual.index)
+        realised_variance = actual ** 2
 
+        horizon_forecasts = combined_forecasts[
+            combined_forecasts["Horizon"] == horizon
+        ]
+        for method, group in horizon_forecasts.groupby("Window_Type"):
+            mean_forecasts = {
+                "Naive (zero)": mean_naive,
+                "OLS": group["OLS_Forecast"],
+                "ARIMA": group["ARIMA_Forecast"],
+            }
+            mean_board = ev.mean_scoreboard(
+                actual, mean_forecasts, benchmark="Naive (zero)", h=horizon
+            )
+            mean_board.insert(0, "Race", "Mean")
+            mean_board.insert(1, "Horizon", horizon)
+            mean_board.insert(2, "Window_Type", method)
 
-        
+            # The brief also requires a direct comparison between the two
+            # mean models. Negative DM means OLS has lower squared-error loss.
+            dm_stat, dm_p = ev.diebold_mariano(
+                ev.squared_errors(actual, group["OLS_Forecast"]),
+                ev.squared_errors(actual, group["ARIMA_Forecast"]),
+                h=horizon,
+            )
+            mean_dm_comparisons.append({
+                "Horizon": horizon,
+                "Window_Type": method,
+                "Comparison": "OLS vs ARIMA (squared-error loss)",
+                "DM stat": dm_stat,
+                "DM p-value": dm_p,
+            })
 
+            variance_forecasts = {
+                "Naive (20-day)": variance_naive,
+                "GARCH": group["GARCH_Forecast"],
+            }
+            volatility_board = ev.volatility_scoreboard(
+                realised_variance,
+                variance_forecasts,
+                benchmark="Naive (20-day)",
+                h=horizon,
+            )
+            volatility_board.insert(0, "Race", "Volatility")
+            volatility_board.insert(1, "Horizon", horizon)
+            volatility_board.insert(2, "Window_Type", method)
+            scoreboards.extend([mean_board, volatility_board])
 
+            # Evaluation-window forecasts versus outcomes.
+            dates = actual.index
+            fig, ax = plt.subplots(figsize=(12, 5))
+            ax.plot(dates, actual, label="Realised return", color="black", linewidth=0.8)
+            ax.plot(dates, mean_naive, label="Naive (zero)", alpha=0.75)
+            ax.plot(dates, group["OLS_Forecast"], label="OLS", alpha=0.8)
+            ax.plot(dates, group["ARIMA_Forecast"], label="ARIMA", alpha=0.8)
+            ax.set(title=f"Mean race forecasts, h={horizon}, {method}",
+                   xlabel="Date", ylabel="Daily return (%)")
+            ax.legend(ncol=4)
+            fig.tight_layout()
+            fig.savefig(os.path.join(CHART_DIR, f"Mean_Forecasts_h{horizon}_{method}.png"), dpi=150)
+            plt.close(fig)
 
+            fig, ax = plt.subplots(figsize=(12, 5))
+            benchmark_mean_loss = ev.squared_errors(actual, mean_naive)
+            for name, forecast in (("OLS", group["OLS_Forecast"]),
+                                   ("ARIMA", group["ARIMA_Forecast"])):
+                model_loss = ev.squared_errors(actual, forecast)
+                cumulative = ev.cumulative_loss_differential(model_loss, benchmark_mean_loss)
+                ax.plot(dates, cumulative, label=name)
+            ax.axhline(0, color="black", linewidth=0.8)
+            ax.set(title=f"Cumulative mean loss differential, h={horizon}, {method}",
+                   xlabel="Date", ylabel="Cumulative benchmark loss minus model loss")
+            ax.legend()
+            fig.tight_layout()
+            fig.savefig(os.path.join(CHART_DIR, f"Mean_Cumulative_Loss_h{horizon}_{method}.png"), dpi=150)
+            plt.close(fig)
+
+            fig, ax = plt.subplots(figsize=(12, 5))
+            ax.plot(dates, realised_variance, label="Realised squared return", color="black", alpha=0.6)
+            ax.plot(dates, variance_naive, label="Naive (20-day)", alpha=0.8)
+            ax.plot(dates, group["GARCH_Forecast"], label="GARCH", alpha=0.8)
+            ax.set(title=f"Volatility race forecasts, h={horizon}, {method}",
+                   xlabel="Date", ylabel="Daily variance (% squared)")
+            ax.legend()
+            fig.tight_layout()
+            fig.savefig(os.path.join(CHART_DIR, f"Volatility_Forecasts_h{horizon}_{method}.png"), dpi=150)
+            plt.close(fig)
+
+            fig, ax = plt.subplots(figsize=(12, 5))
+            benchmark_qlike = ev.qlike_series(realised_variance, variance_naive)
+            garch_qlike = ev.qlike_series(realised_variance, group["GARCH_Forecast"])
+            cumulative_qlike = ev.cumulative_loss_differential(garch_qlike, benchmark_qlike)
+            ax.plot(dates, cumulative_qlike, label="GARCH vs naive")
+            ax.axhline(0, color="black", linewidth=0.8)
+            ax.set(title=f"Cumulative QLIKE loss differential, h={horizon}, {method}",
+                   xlabel="Date", ylabel="Cumulative benchmark QLIKE minus GARCH QLIKE")
+            ax.legend()
+            fig.tight_layout()
+            fig.savefig(os.path.join(CHART_DIR, f"Volatility_Cumulative_QLIKE_h{horizon}_{method}.png"), dpi=150)
+            plt.close(fig)
+
+    race_scoreboards = pd.concat(scoreboards).rename_axis("Model").reset_index()
+    def relative_verdict(ratio, metric):
+        if pd.isna(ratio):
+            return f"No ratio available for {metric}"
+        if np.isclose(ratio, 1.0):
+            result = "ties"
+        elif ratio < 1:
+            result = "beats"
+        else:
+            result = "loses to"
+        return f"{result} naive benchmark on {metric}"
+
+    race_scoreboards["Verdict"] = race_scoreboards.apply(
+        lambda row: (
+            "Benchmark" if row["Model"].startswith("Naive") else
+            "; ".join([
+                relative_verdict(row["RMSE ratio"], "RMSE"),
+                relative_verdict(row["MAE ratio"], "MAE"),
+            ]) if row["Race"] == "Mean" else
+            "; ".join([
+                relative_verdict(row["QLIKE ratio"], "QLIKE"),
+                relative_verdict(row["RMSE ratio"], "variance RMSE"),
+            ])
+        ),
+        axis=1,
+    )
+    race_scoreboards.to_csv(os.path.join(CSV_DIR, "Race_Scoreboards.csv"), index=False)
+    pd.DataFrame(mean_dm_comparisons).to_csv(
+        os.path.join(CSV_DIR, "Mean_DM_Comparisons.csv"), index=False
+    )
+    print("\nOut-of-sample race scoreboards (ratios below 1 beat the naive benchmark):")
+    print(race_scoreboards.round(4).to_string(index=False))
+    print("\nOLS versus ARIMA Diebold-Mariano comparisons:")
+    print(pd.DataFrame(mean_dm_comparisons).round(4).to_string(index=False))
+
+    print("Forecasting Complete")
+    print("\nTotal forecasts:", len(combined_forecasts))
+    print("\nResults saved in:", CSV_DIR)
