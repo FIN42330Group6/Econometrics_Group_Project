@@ -11,7 +11,7 @@ evaluation window), so finished runs are kept as CSV files:
   * 250 days: csv/Forecasts_h1.csv and _h5.csv, written by Quant.py
   * other lengths: csv/app_runs/, written by this module
 
-To build the saved runs for the longer windows:  python Dashboard/race.py
+To build the saved runs for the longer windows:  python Dashboard/app/race.py
 """
 
 import hashlib
@@ -23,10 +23,10 @@ matplotlib.use("Agg")      # Quant.py imports pyplot: never open a window from t
 import numpy as np
 import pandas as pd
 
-HERE = Path(__file__).resolve().parent      # the Dashboard folder
-ROOT = HERE.parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+DASHBOARD = Path(__file__).resolve().parents[1]      # holds Quant.py and evaluation.py
+ROOT = DASHBOARD.parent
+if str(DASHBOARD) not in sys.path:
+    sys.path.insert(0, str(DASHBOARD))
 
 import evaluation as ev  # noqa: E402
 import Quant as quant  # noqa: E402
@@ -58,7 +58,7 @@ def _fingerprint():
     """Short code that changes when the models or the data change, so that a
     saved run from an older version of Quant.py is never shown by mistake."""
     digest = hashlib.md5()
-    digest.update((HERE / "Quant.py").read_bytes().replace(b"\r\n", b"\n"))
+    digest.update((DASHBOARD / "Quant.py").read_bytes().replace(b"\r\n", b"\n"))
     # Six decimals: rebuilding the CSV changes the returns by rounding noise only
     digest.update(quant.rets.to_csv(float_format="%.6f", lineterminator="\n").encode())
     return digest.hexdigest()[:8]

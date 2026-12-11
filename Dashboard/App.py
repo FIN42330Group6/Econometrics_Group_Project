@@ -10,9 +10,9 @@ This file only builds the interface. The rest of the Dashboard folder:
     Reproduce.py        descriptive statistics and charts, without the app
     Quant.py            the models and the day-by-day forecasts
     evaluation.py       losses, ratios and the Diebold-Mariano test
-    race.py             loads or runs the forecasts and scores the two races
-    charts.py           every chart
-    formula_one.py      the Formula 1 theme, the tables and the animated race
+    app/race.py         loads or runs the forecasts and scores the two races
+    app/charts.py       every chart
+    app/formula_one.py  the Formula 1 theme, the tables and the animated race
 """
 
 # --------------------------------------------------------------------------
@@ -41,7 +41,8 @@ from statsmodels.tsa.stattools import adfuller  # noqa: E402
 
 HERE = Path(__file__).resolve().parent      # the Dashboard folder
 DATA_DIR = HERE.parent / "csv"
-sys.path.insert(0, str(HERE))
+for folder in (HERE, HERE / "app"):         # our own modules
+    sys.path.insert(0, str(folder))
 
 st.set_page_config(page_title="The Forecasting Grand Prix", page_icon="🏎️", layout="wide")
 
