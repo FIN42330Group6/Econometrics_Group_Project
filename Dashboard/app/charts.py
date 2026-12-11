@@ -20,7 +20,7 @@ RED, NEUTRAL, GREEN = "#d03b3b", "#f2f2f2", "#1e8e3e"         # heat maps
 # One colour per data series: the same as in Reproduce.py (tab:blue, tab:orange...)
 SERIES_COLORS = {"Albemarle Corp": "#1f77b4", "S&P 500": "#ff7f0e",
                  "Copper Futures": "#2ca02c", "VIX": "#d62728"}
-TARGET_COLOR, TARGET_LIGHT = SERIES_COLORS["Albemarle Corp"], "#b7d3e8"
+TARGET_COLOR = SERIES_COLORS["Albemarle Corp"]
 
 MODEL_COLORS = {
     "Naive": "#4d4d4d",
@@ -87,20 +87,21 @@ def total_returns(prices):
     return fig
 
 
-def histogram(series, unit, color):
-    """Daily changes against a normal curve with the same mean and spread."""
-    mu, sd = series.mean(), series.std()
+def histogram(series, label, color, curve=None, curve_name="Normal curve"):
+    """Distribution of a series against a bell curve: by default a normal curve
+    with the same mean and spread. curve: another density function to draw."""
+    if curve is None:
+        curve = stats.norm(series.mean(), series.std()).pdf
     grid = np.linspace(series.min(), series.max(), 400)
     fig = go.Figure()
-    fig.add_histogram(x=series, nbinsx=90, histnorm="probability density", name="Actual days",
-                      marker=dict(color=color,
-                                  line=dict(color="white", width=1)),
+    fig.add_histogram(x=series, nbinsx=90 if len(series) > 1500 else 45,
+                      histnorm="probability density", name="Actual days",
+                      marker=dict(color=color, line=dict(color="white", width=1)),
                       hovertemplate="%{x}<br>density %{y:.3f}<extra></extra>")
-    fig.add_trace(_line(grid, stats.norm.pdf(grid, mu, sd), "Normal curve", INK,
-                        hoverinfo="skip"))
+    fig.add_trace(_line(grid, curve(grid), curve_name, INK, hoverinfo="skip"))
     _style(fig, 330, hover="closest")
     fig.update_layout(bargap=0)
-    fig.update_xaxes(title_text=f"Daily change ({unit})")
+    fig.update_xaxes(title_text=label)
     fig.update_yaxes(title_text="Density")
     return fig
 
@@ -126,7 +127,7 @@ def correlation_heatmap(corr):
     return fig
 
 
-def autocorrelation(series, partial=False, lags=30):
+def autocorrelation(series, partial=False, lags=30, color=None):
     """ACF or PACF bars with the 95% band expected from pure noise."""
     series = np.asarray(series, dtype=float)
     values = (pacf(series, nlags=lags, method="ywm") if partial
@@ -135,7 +136,8 @@ def autocorrelation(series, partial=False, lags=30):
     fig = go.Figure()
     fig.add_hrect(y0=-band, y1=band, fillcolor=MUTED, opacity=0.13, line_width=0)
     fig.add_bar(x=x, y=values, width=0.45, showlegend=False,
-                marker_color=[TARGET_COLOR if abs(v) > band else TARGET_LIGHT for v in values],
+                marker=dict(color=color or TARGET_COLOR,
+                            opacity=[1 if abs(v) > band else 0.35 for v in values]),
                 hovertemplate="Lag %{x}: %{y:.3f}<extra></extra>")
     fig.add_hline(y=0, line=dict(color=AXIS, width=1))
     _style(fig, 260, legend=False, hover="closest")
@@ -162,6 +164,80 @@ def lag_correlation(table):
     fig.update_yaxes(autorange="reversed", showgrid=False)
     fig.update_xaxes(range=[-0.7, 0.7], showgrid=True, gridcolor=GRID,
                      title_text="Correlation with Albemarle's daily return")
+    return fig
+
+
+def coefficients(table):
+    """OLS estimates with 95% confidence intervals. An interval that crosses zero
+    is not statistically significant. table: columns Estimate, Low and High."""
+    color = MODEL_COLORS["OLS"]
+    fig = go.Figure(go.Scatter(
+        x=table["Estimate"], y=table.index, mode="markers",
+        marker=dict(color=color, size=12, line=dict(color="white", width=2)),
+        error_x=dict(type="data", symmetric=False, array=table["High"] - table["Estimate"],
+                     arrayminus=table["Estimate"] - table["Low"], color=color, thickness=3, width=0),
+        customdata=table[["Low", "High"]].to_numpy(),
+        hovertemplate="%{y}: %{x:.3f}<br>95% interval %{customdata[0]:.3f} to "
+                      "%{customdata[1]:.3f}<extra></extra>"))
+    fig.add_vline(x=0, line=dict(color=INK, width=1.5))
+    _style(fig, 300, legend=False, hover="closest")
+    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(color=INK))
+    fig.update_xaxes(showgrid=True, gridcolor=GRID,
+                     title_text="Change in Albemarle's return (%) when it rises by 1")
+    return fig
+
+
+def fitted_vs_actual(fitted, actual):
+    """Each day's fitted return against the actual one. Points on the line are perfect."""
+    ends = [fitted.min(), fitted.max()]
+    fig = go.Figure(go.Scatter(
+        x=fitted, y=actual, mode="markers", name="One day",
+        marker=dict(color=MODEL_COLORS["OLS"], size=7, opacity=0.5),
+        hovertemplate="Fitted %{x:+.2f}%<br>Actual %{y:+.2f}%<extra></extra>"))
+    fig.add_trace(_line(ends, ends, "Perfect fit", INK, hoverinfo="skip"))
+    _style(fig, 300, hover="closest")
+    fig.update_xaxes(title_text="Fitted return (%)")
+    fig.update_yaxes(title_text="Actual return (%)")
+    return fig
+
+
+def information_criteria(table, color):
+    """AIC and BIC of each candidate model. Lower is better."""
+    fig = go.Figure()
+    for column, symbol in (("AIC", "circle-open"), ("BIC", "circle")):
+        fig.add_trace(go.Scatter(
+            x=table[column], y=table.index, mode="markers", name=column,
+            marker=dict(color=color, size=13, symbol=symbol, line=dict(color=color, width=2)),
+            hovertemplate="%{y}<br>" + column + " %{x:,.1f}<extra></extra>"))
+    _style(fig, 260, hover="closest")
+    fig.update_yaxes(autorange="reversed", tickfont=dict(color=INK))
+    fig.update_xaxes(title_text="← better (lower)", tickformat=",.0f", showgrid=True, gridcolor=GRID)
+    return fig
+
+
+def errors_over_time(errors, label, color):
+    """What a model gets wrong each day."""
+    fig = go.Figure(_line(errors.index, errors, label, color, 1,
+                          hovertemplate="%{y:+.2f}<extra></extra>"))
+    fig.add_hline(y=0, line=dict(color=AXIS, width=1))
+    _style(fig, 330, legend=False)
+    fig.update_yaxes(title_text=label)
+    return fig
+
+
+def qq_plot(errors, color, dist=None, dist_name="normal"):
+    """Quantiles of the standardised errors against those of a distribution."""
+    ordered = np.sort((errors - errors.mean()) / errors.std())
+    share = (np.arange(1, len(ordered) + 1) - 0.5) / len(ordered)
+    expected = (dist or stats.norm()).ppf(share)
+    ends = [expected[0], expected[-1]]
+    fig = go.Figure(go.Scatter(
+        x=expected, y=ordered, mode="markers", name="One day", marker=dict(color=color, size=6),
+        hovertemplate="Expected %{x:.2f}<br>Actual %{y:.2f}<extra></extra>"))
+    fig.add_trace(_line(ends, ends, "Perfect match", INK, hoverinfo="skip"))
+    _style(fig, 260, legend=False, hover="closest")
+    fig.update_xaxes(title_text=f"Expected if {dist_name}")
+    fig.update_yaxes(title_text="Actual")
     return fig
 
 
@@ -277,7 +353,7 @@ DARK_INK = "#f5f5f7"
 
 # Light colour -> its replacement on a dark background
 _ON_DARK = {INK: DARK_INK, MUTED: "#a9a9b4", GRID: "#343442", AXIS: "#5b5b6b",
-            "white": "#1f1f2a", NEUTRAL: "#2f2f3b", TARGET_LIGHT: "#34506a",
+            "white": "#1f1f2a", NEUTRAL: "#2f2f3b",
             **{MODEL_COLORS[name]: color for name, color in DARK_COLORS.items()}}
 
 

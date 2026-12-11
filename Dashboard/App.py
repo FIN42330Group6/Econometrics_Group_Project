@@ -35,6 +35,7 @@ if missing:
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
+from scipy import stats  # noqa: E402
 from statsmodels.stats.diagnostic import het_arch  # noqa: E402
 from statsmodels.stats.stattools import jarque_bera  # noqa: E402
 from statsmodels.tsa.stattools import adfuller  # noqa: E402
@@ -111,6 +112,10 @@ def fit_models(horizon, n_eval):
          "t-stat": hac.tvalues, "p-value": hac.pvalues},
         index=["Constant"] + [f"{name}, lagged" for name in REGRESSORS])
 
+    low_high = hac.conf_int()[1:]
+    ols_effects = pd.DataFrame({"Estimate": hac.params[1:], "Low": low_high[:, 0],
+                                "High": low_high[:, 1]}, index=REGRESSORS)
+
     order, arima_table = quant.select_arima(train)
     arima = quant.fit_arima(train, order)
 
@@ -128,7 +133,12 @@ def fit_models(horizon, n_eval):
         "ARIMA": quant.diagnostics(arima.resid[arima.loglikelihood_burn:],
                                    model_df=order[0] + order[2]),
         "GARCH": quant.diagnostics(garch.std_resid)})
+    burn = arima.loglikelihood_burn
+    errors = {"OLS": ols.resid, "GARCH": garch.std_resid,
+              "ARIMA": pd.Series(arima.resid[burn:], index=train.index[burn:])}
     return {
+        "errors": errors, "ols_fitted": ols.fittedvalues, "ols_effects": ols_effects,
+        "nu": garch.params.get("nu"),            # only if the errors are Student-t
         "train": train, "ols_table": ols_table, "r2": ols.rsquared,
         "order": order, "arima_table": arima_table,
         "garch_name": garch_name, "garch_table": garch_table, "garch_params": garch_params,
@@ -223,6 +233,39 @@ def count_significant(pvalues):
     subject = "None" if hits == 0 else f"{hits}"
     return (f"{subject} of these {pvalues.size} results {'is' if hits < 2 else 'are'} "
             "statistically significant (p below 0.05).")
+
+
+def error_graphs(model, fit):
+    """The graphs behind the diagnostics table: one per test, plus two overviews."""
+    errors, color = fit["errors"][model], charts.MODEL_COLORS[model]
+    tests = fit["tests"].loc[model]["p-value"]
+    label = "Standardised error" if model == "GARCH" else "Error (%)"
+    dist, dist_name, curve_name = None, "normal", "Normal curve"
+    if model == "GARCH" and fit["nu"] is not None:         # the model assumes a Student-t
+        nu = fit["nu"]
+        dist = stats.t(nu, scale=np.sqrt((nu - 2) / nu))
+        dist_name, curve_name = "Student-t", "Student-t curve"
+
+    left, right = st.columns([3, 2])
+    with left:
+        card(f"{model} errors over time", charts.errors_over_time(errors, label, color),
+             f"{model}_errors")
+    with right:
+        card(f"{model} errors: distribution",
+             charts.histogram(errors, label, color, dist.pdf if dist else None, curve_name),
+             f"{model}_hist")
+    left, middle, right = st.columns(3)
+    with left:
+        card("Autocorrelation of errors", charts.autocorrelation(errors, color=color),
+             f"{model}_acf", f"Ljung-Box test: {p_text(tests['Ljung-Box'])}.")
+    with middle:
+        card("Autocorrelation of squared errors",
+             charts.autocorrelation(errors ** 2, color=color), f"{model}_acf2",
+             f"ARCH test: {p_text(tests['ARCH'])}.")
+    with right:
+        card("Q-Q plot", charts.qq_plot(errors, color, dist, dist_name), f"{model}_qq",
+             "Against the assumed Student-t." if dist else
+             f"Jarque-Bera test: {p_text(tests['Jarque-Bera'])}.")
 
 
 def needs_run():
@@ -382,7 +425,8 @@ with tab_data:
     left, right = st.columns(2)
     with left:
         card(f"Distribution of daily changes: {chosen}",
-             charts.histogram(returns[chosen], UNITS[chosen], charts.SERIES_COLORS[chosen]), "histogram",
+             charts.histogram(returns[chosen], f"Daily change ({UNITS[chosen]})",
+                              charts.SERIES_COLORS[chosen]), "histogram",
              f"Kurtosis is {kurtosis:.1f}, against 3 for a normal curve. Jarque-Bera test of "
              f"normality: {p_text(jb_p)}.")
     with right:
@@ -463,6 +507,17 @@ with tab_models:
                  "lag_corr", "Same-day links can't be used in a forecast, because those numbers "
                              "aren't known yet. Only the lagged links can.")
 
+        left, right = st.columns(2)
+        with left:
+            card("How much does each variable matter?", charts.coefficients(fit["ols_effects"]),
+                 "ols_effects", "Estimates with 95% confidence intervals. One that crosses zero "
+                                "is not significant.")
+        with right:
+            card("Fitted against actual returns",
+                 charts.fitted_vs_actual(fit["ols_fitted"], estimation[TARGET]), "ols_fit",
+                 "Note the scales: the fitted returns barely move compared with the actual ones.")
+        error_graphs("OLS", fit)
+
         # ---- ARIMA
         st.header("ARIMA", divider="gray")
         left, middle, right = st.columns(3)
@@ -487,6 +542,10 @@ with tab_models:
             card("Partial autocorrelation (PACF)",
                  charts.autocorrelation(fit["train"][TARGET], partial=True), "pacf")
 
+        card("Comparing the candidate models", charts.information_criteria(
+            arima_table, charts.MODEL_COLORS["ARIMA"]), "arima_ic")
+        error_graphs("ARIMA", fit)
+
         # ---- GARCH
         st.header("GARCH", divider="gray")
         left, right = st.columns([2, 3])
@@ -503,6 +562,15 @@ with tab_models:
                  charts.conditional_volatility(fit["train"][TARGET], fit["volatility"]),
                  "garch_vol", f"Persistence (α + β) is {fit['persistence']:.2f}. The closer to "
                               "1, the longer a shock to volatility lasts.")
+
+        left, right = st.columns(2)
+        with left:
+            card("Comparing the candidate models", charts.information_criteria(
+                fit["garch_table"].set_index("Model"), charts.MODEL_COLORS["GARCH"]), "garch_ic")
+        with right:
+            card("Why GARCH? Autocorrelation of squared returns", charts.autocorrelation(
+                fit["train"][TARGET] ** 2, color=charts.MODEL_COLORS["GARCH"]), "garch_acf2")
+        error_graphs("GARCH", fit)
 
         # ---- Diagnostics
         st.header("Diagnostics", divider="gray")
