@@ -15,12 +15,14 @@ and the rest of the website is in the dashboard folder:
     components/charts.py           every chart
     components/events.py           the market events marked on the charts
     components/formula_one.py      the Formula 1 theme, the tables and the animated race
+    dashboard_text.md              the text panels: "Why Albemarle?" and "What we learned"
 """
 
 # --------------------------------------------------------------------------
 # 0. Package check: fail with a clear message instead of a traceback
 # --------------------------------------------------------------------------
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -44,6 +46,7 @@ from statsmodels.tsa.stattools import adfuller  # noqa: E402
 
 HERE = Path(__file__).resolve().parent      # the dashboard folder
 DATA_DIR = HERE.parent / "csv"
+TEXT_FILE = HERE / "dashboard_text.md"      # the text panels, kept out of the code
 for folder in (HERE.parent / "analysis", HERE / "components"):   # our own modules
     sys.path.insert(0, str(folder))
 
@@ -150,6 +153,114 @@ def fit_models(horizon, n_eval):
         "arch_p": arch_test[1], "tests": tests}
 
 
+NAIVE_DAYS = 20         # the volatility benchmark quoted in "What we learned"
+SPLIT_DAYS = 500        # "What we learned" compares evaluation windows below and from here
+
+
+@st.cache_data(show_spinner="Scoring every saved race...")
+def scored_runs(stamp):
+    """race.sweep with the default naive forecasts. stamp: race.saved_runs_stamp(),
+    so the scores are worked out again whenever a saved run changes."""
+    return race.sweep("zero", NAIVE_DAYS)
+
+
+def and_list(items):
+    items = [str(x) for x in items]
+    return " and ".join(items) if len(items) < 3 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def learned_numbers(fit):
+    """The numbers quoted in the "What we learned" panel. Each key is a placeholder
+    in dashboard_text.md: {garch_lead_min} there shows the value of "garch_lead_min".
+    The race numbers cover every saved run; fit (the Models tab's estimates) gives
+    the rest."""
+    runs = scored_runs(race.saved_runs_stamp())
+    if runs.empty:
+        return {}
+    ret, vol = runs[runs["race"] == "return"], runs[runs["race"] == "volatility"]
+    significant = runs["p"] < race.SIGNIFICANCE
+    losses = ret[(ret["p"] < race.SIGNIFICANCE) & (ret["ratio"] > 1)]
+    vol_lead = (1 - vol["ratio"]) * 100
+    base = vol[vol["days"] == race.BASE_EVAL]
+    short, long = vol[vol["days"] < SPLIT_DAYS], vol[vol["days"] >= SPLIT_DAYS]
+    misses = long[long["p"] >= race.SIGNIFICANCE]
+
+    def p_range(rows, end):
+        return p_cell(rows["p"].min() if end == "min" else rows["p"].max()) if len(rows) else "–"
+
+    def day_span(days):
+        low, high = min(days, default=0), max(days, default=0)
+        return "–" if not len(days) else f"{low:,}" if low == high else f"{low:,} to {high:,}"
+
+    numbers = {
+        "runs": len(vol),
+        "return_tests": len(ret),
+        "return_wins": int((significant & (runs["ratio"] < 1))[ret.index].sum()),
+        "return_best_lead": f"{(1 - ret['ratio'].min()) * 100:.2f}%",
+        "return_losses": len(losses),
+        "loss_models": and_list(losses["model"].unique()) or "no model",
+        "loss_days": day_span(losses["days"].unique()),
+        "loss_windows": and_list(sorted(losses["window"].unique())) or "–",
+        "naive_days": NAIVE_DAYS,
+        "garch_ahead": int((vol["ratio"] < 1).sum()),
+        "garch_lead_min": f"{vol_lead.min():.1f}%",
+        "garch_lead_max": f"{vol_lead.max():.1f}%",
+        "base_days": race.BASE_EVAL,
+        "base_runs": len(base),
+        "base_sig": int(significant[base.index].sum()),
+        "base_p_min": p_range(base, "min"), "base_p_max": p_range(base, "max"),
+        "split_days": SPLIT_DAYS,
+        "short_runs": len(short),
+        "short_sig": int(significant[short.index].sum()),
+        "long_runs": len(long),
+        "long_sig": int(significant[long.index].sum()),
+        "long_p_min": p_range(long, "min"), "long_p_max": p_range(long, "max"),
+        # e.g. "4 of 4 at 850 days": where GARCH's lead is not significant from SPLIT_DAYS up
+        "long_misses": and_list(
+            f"{len(rows)} of {(long['days'] == days).sum()} at {days:,} days"
+            for days, rows in misses.groupby("days")) or "none",
+    }
+    if fit is not None:
+        arch = fit["tests"].xs("ARCH", level=1)["p-value"]
+        numbers |= {"ols_r2": f"{fit['r2']:.1%}", "ols_arch_p": p_text(arch["OLS"]),
+                    "arima_arch_p": p_text(arch["ARIMA"]), "garch_arch_p": p_text(arch["GARCH"])}
+        # The S&P 500 links in the Models tab's "Does knowing the past help?" chart
+        train, market = fit["train"], "S&P 500"
+        lagged = quant.VARIABLES[REGRESSORS.index(market)]
+        numbers |= {"sp_same_day": signed(train[TARGET].corr(train[market])),
+                    "sp_lagged": signed(train[TARGET].corr(train[lagged])),
+                    "lag_when": "the day before" if h == 1 else f"{h} days earlier"}
+    return numbers
+
+
+def signed(x):
+    """A correlation with its sign, and a true minus sign: +0.48, −0.02."""
+    return f"{x:+.2f}".replace("-", "−")
+
+
+def expected_vs_estimated(fit):
+    """Our theory for each OLS regressor against the estimate. The expected effects
+    are the table in the "ols_expected" panel of dashboard_text.md; an expected
+    effect that starts with + or − is checked against the estimate's sign."""
+    cells = [line.strip().strip("|").split("|")
+             for line in read_panel("ols_expected").splitlines() if line.strip().startswith("|")]
+    expected = {row[0].strip(): row[1].strip() for row in cells[2:] if len(row) > 1}  # skip the header
+    when = "yesterday" if h == 1 else f"{h} days earlier"
+    rows = {}
+    for name in REGRESSORS:
+        estimate, p = fit["ols_table"].loc[f"{name}, lagged", ["Estimate", "p-value"]]
+        theory = expected.get(name, "–")
+        sign = {"+": 1, "−": -1, "-": -1}.get(theory[:1])
+        rows[f"{name} ({when})"] = {
+            "Expected effect": theory,
+            "Estimated effect": signed(estimate),
+            "Significant?": f"{'Yes' if p < 0.05 else 'No'} ({p_text(p)})",
+            "Sign as expected?": "–" if sign is None else "Yes" if sign * estimate > 0 else "No"}
+    frame = pd.DataFrame(rows).T
+    frame.index.name = "Regressor"
+    return frame
+
+
 # --------------------------------------------------------------------------
 # 3. Small display helpers
 # --------------------------------------------------------------------------
@@ -161,10 +272,33 @@ def card(title, figure, key, note=None):
         if note:
             st.caption(note)
         if isinstance(figure, str):
-            st.iframe(figure, height=470)
+            st.iframe(figure, height=530)          # room for the skip button under the race
         else:
             st.plotly_chart(charts.on_dark(figure) if f1 else figure, theme=None,
                             width="stretch", key=key, config={"displayModeBar": False})
+
+
+def read_panel(name):
+    """One panel of dashboard_text.md: the text after its '<!-- panel: name -->'
+    marker, up to the next marker. Read on every run, so an edit shows as soon
+    as the page is refreshed."""
+    parts = re.split(r"<!--\s*panel:\s*(\w+)\s*-->", TEXT_FILE.read_text(encoding="utf-8"))
+    panels = dict(zip(parts[1::2], (text.strip() for text in parts[2::2])))
+    return panels.get(name, f"*No panel called `{name}` in {TEXT_FILE.name}.*")
+
+
+def text_panel(name, numbers=None):
+    """A card with one panel of dashboard_text.md.
+    numbers: {placeholder: value}. Each {placeholder} in the text is replaced by
+    its value; an unknown one is left as it is, so a typo shows on the page."""
+    text = read_panel(name)
+    numbers = numbers or {}
+    text = re.sub(r"\{(\w+)\}", lambda m: str(numbers.get(m[1], m[0])), text)
+    # Streamlit reads text between two $ signs as a formula: "$47 ... $308" would turn
+    # into maths. The panels hold prices, not formulas, so every $ is a dollar sign.
+    text = text.replace("$", r"\$")
+    with st.container(border=True, key=f"card_{name}"):
+        st.markdown(text)
 
 
 def table(frame, formats=None, highlight=None, **kwargs):
@@ -401,10 +535,18 @@ with tab_results:
              "grid_lengths", "More days to score make a real difference easier to detect. "
              + count_significant(grid_p))
 
+        # Our conclusions, with their numbers worked out from the saved runs
+        try:
+            first_fit = fit_models(h, n_eval)         # the same estimates as the Models tab
+        except (RuntimeError, ValueError):
+            first_fit = None
+        text_panel("what_we_learned", learned_numbers(first_fit))
+
 # --------------------------------------------------------------------------
 # 7. Data
 # --------------------------------------------------------------------------
 with tab_data:
+    text_panel("why_albemarle")
     st.subheader("What we are forecasting")
     st.markdown(f"Daily data from **{day(prices.index[0])}** to **{day(prices.index[-1])}** "
                 f"({len(returns):,} daily changes), from Yahoo Finance. We forecast "
@@ -521,6 +663,11 @@ with tab_models:
                  "Note the scales: the fitted returns barely move compared with the actual ones.")
         error_graphs("OLS", fit)
 
+        # Our theory against the estimates. The expected effects are in dashboard_text.md.
+        with st.container(border=True, key="card_ols_expected"):
+            st.markdown("**What we expected, and what we found**")
+            table(expected_vs_estimated(fit))
+
         # ---- ARIMA
         st.header("ARIMA", divider="gray")
         left, middle, right = st.columns(3)
@@ -600,7 +747,6 @@ with tab_mean:
         needs_run()
     else:
         st.subheader(f"Who best forecasts the return for {horizon_text}?")
-        st.markdown(f"**{mean_headline}.** {mean_detail}")
 
         # 1. The race first
         naive_errors = ev.squared_errors(actual, mean_fc["Naive"])
@@ -608,8 +754,11 @@ with tab_mean:
                       ev.squared_errors(actual, series), naive_errors), index=actual.index)
                   for name, series in mean_fc.items() if name != "Naive"}
         colors = charts.DARK_COLORS if f1 else charts.MODEL_COLORS
+        # A new key for each set of settings, so that a new race hides its results again
+        results_key = f"results_mean_{h}_{n_eval}_{window}_{mean_bench}"
         card("Who is winning as time goes by?",
-             formula_one.race_page(curves, colors, f1, mean_headline, 20), "mean_lead",
+             formula_one.race_page(curves, colors, f1, mean_headline, 20, results_key),
+             "mean_lead",
              "Graph: running total of the naive forecast's squared error minus the model's. A "
              "rising line is gaining on the naive forecast; a falling line is losing to it. "
              "Track: the same race, with the cars in the same order.")
@@ -617,17 +766,19 @@ with tab_mean:
             st.caption("ARIMA(0, 0, 0) and the GARCH mean both forecast a constant average "
                        "return, so they run close together.")
 
-        # 2. Then the results
-        scoreboard(mean_board, "RMSE ratio", ["RMSE", "MAE"])
+        # 2. Then the results, hidden by the race until it is run or skipped
+        with st.container(key=results_key):
+            st.markdown(f"**{mean_headline}.** {mean_detail}")
+            scoreboard(mean_board, "RMSE ratio", ["RMSE", "MAE"])
 
-        dm, p = race.ols_vs_arima(actual, mean_fc, h)
-        if np.isnan(p):
-            st.markdown("**OLS against ARIMA:** the two forecasts are identical.")
-        else:
-            st.markdown(
-                f"**OLS against ARIMA:** {'OLS' if dm < 0 else 'ARIMA'} has the smaller "
-                f"errors, {'and' if p < 0.05 else 'but'} the difference is "
-                f"{'' if p < 0.05 else 'not '}significant (DM = {dm:+.2f}, p = {p:.2f}).")
+            dm, p = race.ols_vs_arima(actual, mean_fc, h)
+            if np.isnan(p):
+                st.markdown("**OLS against ARIMA:** the two forecasts are identical.")
+            else:
+                st.markdown(
+                    f"**OLS against ARIMA:** {'OLS' if dm < 0 else 'ARIMA'} has the smaller "
+                    f"errors, {'and' if p < 0.05 else 'but'} the difference is "
+                    f"{'' if p < 0.05 else 'not '}significant (DM = {dm:+.2f}, p = {p:.2f}).")
 
         card("Forecasts against what happened",
              events.add_events(charts.forecasts_vs_actual(actual, mean_fc),
@@ -640,22 +791,24 @@ with tab_vol:
         needs_run()
     else:
         st.subheader(f"Who best forecasts the volatility for {horizon_text}?")
-        st.markdown(f"**{vol_headline}.** {vol_detail}")
 
         # 1. The race first
         curve = pd.Series(ev.cumulative_loss_differential(
             ev.qlike_series(realised, vol_fc["GARCH"]),
             ev.qlike_series(realised, vol_fc["Naive"])), index=realised.index)
         colors = charts.DARK_COLORS if f1 else charts.MODEL_COLORS
+        results_key = f"results_vol_{h}_{n_eval}_{window}_{var_days}"
         card("Who is winning as time goes by?",
-             formula_one.race_page({"GARCH": curve}, colors, f1, vol_headline, 8),
+             formula_one.race_page({"GARCH": curve}, colors, f1, vol_headline, 8, results_key),
              "vol_lead",
              "Graph: running total of the naive forecast's QLIKE minus GARCH's. A rising line "
              "means GARCH is gaining on the naive forecast. Track: the same race, with the cars "
              "in the same order.")
 
-        # 2. Then the results
-        scoreboard(vol_board, "QLIKE ratio", ["RMSE", "QLIKE"])
+        # 2. Then the results, hidden by the race until it is run or skipped
+        with st.container(key=results_key):
+            st.markdown(f"**{vol_headline}.** {vol_detail}")
+            scoreboard(vol_board, "QLIKE ratio", ["RMSE", "QLIKE"])
         card("Forecasts against what happened",
              events.add_events(charts.volatility_vs_actual(realised, vol_fc),
                                realised.index.min(), realised.index.max()), "vol_fc",

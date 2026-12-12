@@ -80,7 +80,8 @@ def css(f1):
 # --------------------------------------------------------------------------
 # Tables
 # --------------------------------------------------------------------------
-TEXT_COLUMNS = {"Model", "Test", "What it checks", "Result"}
+TEXT_COLUMNS = {"Model", "Test", "What it checks", "Result", "Expected effect", "Significant?",
+                "Sign as expected?"}
 
 
 def _cell(value, style):
@@ -126,17 +127,19 @@ def tower(rows, colors):
 # --------------------------------------------------------------------------
 # The animated race
 # --------------------------------------------------------------------------
-def race_page(curves, colors, dark, note, seconds):
+def race_page(curves, colors, dark, note, seconds, results):
     """The animated race, as a web page for st.iframe.
     curves: {model: Series of its cumulative lead over the naive forecast}
     note: what the result means, shown under the winner's name
-    seconds: how long the race lasts"""
+    seconds: how long the race lasts
+    results: key of the st.container holding the results. The page hides it
+             until the race has been run, or skipped."""
     dates = next(iter(curves.values())).index
     runners = [{"name": name, "color": colors[name],
                 "values": [round(float(v), 3) for v in series]}
                for name, series in curves.items()]
     runners.append({"name": "Naive", "color": colors["Naive"], "values": [0] * len(dates)})
     data = json.dumps({"dates": [f"{d.day} {d:%b %Y}" for d in dates], "runners": runners,
-                       "note": note, "seconds": seconds})
+                       "note": note, "seconds": seconds, "results": results})
     page = TEMPLATE.read_text(encoding="utf-8").split("-->", 1)[1]     # drop the notes on top
     return page.replace("__THEME__", "dark" if dark else "light").replace("__DATA__", data)

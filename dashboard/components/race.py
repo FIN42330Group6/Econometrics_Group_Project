@@ -150,6 +150,35 @@ def verdict(board, loss):
             f"easily be luck (Diebold-Mariano p = {p:.2f}), so we can't call it a win.")
 
 
+def saved_runs_stamp():
+    """Names and change times of every saved run. It changes whenever a run is
+    added or rebuilt, so a cache keyed on it never shows stale results."""
+    files = [*CSV_DIR.glob("Forecasts_h*.csv"), *RUN_DIR.glob("*.csv")]
+    return tuple(sorted((f.name, f.stat().st_mtime) for f in files))
+
+
+def sweep(mean_benchmark="zero", var_window=20):
+    """Both races, for every saved run the sidebar can show
+    (HORIZONS x WINDOWS x EVAL_OPTIONS). One row per model and run:
+    race, days, horizon, window, model, ratio (RMSE or QLIKE) and DM p-value."""
+    rows = []
+    for days in EVAL_OPTIONS:
+        for horizon in HORIZONS:
+            for window in WINDOWS:
+                frame = load_saved(horizon, days, window)
+                if frame is None:
+                    continue
+                boards = (("return", mean_race(frame, horizon, mean_benchmark)[2], "RMSE"),
+                          ("volatility", volatility_race(frame, horizon, var_window)[2], "QLIKE"))
+                for name, board, loss in boards:
+                    for model, row in board.drop("Naive").iterrows():
+                        rows.append({"race": name, "days": days, "horizon": horizon,
+                                     "window": window, "model": model,
+                                     "ratio": float(row[f"{loss} ratio"]),
+                                     "p": float(row["DM p-value"])})
+    return pd.DataFrame(rows)
+
+
 def outcome(ratio, p):
     """One-phrase result for a scoreboard row."""
     if np.isnan(p):
