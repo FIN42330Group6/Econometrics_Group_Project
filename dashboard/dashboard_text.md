@@ -44,7 +44,7 @@ scored against a zero forecast, and the volatility race against the {naive_days}
   {long_sig}          ...in which GARCH's lead is significant
   {long_p_min}        ...and the range of its p-values
   {long_p_max}
-  {long_misses}       where it is not, e.g. "4 of 4 at 850 days", or "none"
+  {long_misses}       where it is not, e.g. "all 4 settings at 850 days", or "none"
 -->
 
 <!-- panel: ols_expected -->
@@ -73,15 +73,28 @@ commodity booms and busts of recent years.
   sales growth slowed. The lithium price fell by more than 80%, and Albemarle fell with it,
   ending 2024 at $84.
 - **Since then.** The tariff turmoil of April 2025 took Albemarle to $50 on 8 April, 84% below
-  its peak. It jumped 19% the next day, when the tariffs were paused. The dotted lines on the
-  race tabs' forecast charts mark these and the other big shocks of 2024–25.
+  its peak. It jumped 19% the next day, when the tariffs were paused. Vertical lines mark these
+  and the other big shocks of 2024–25 on the "Forecasts against what happened" charts in the
+  race tabs.¹
 
 **Why it is a good test.** Albemarle's daily changes have an annualised volatility of 48%,
 nearly three times the S&P 500's 18%, and calm spells alternate with violent ones. That gives
 the volatility models something real to find, and makes the return a hard target for any
 model.
 
+**Why these predictors?** The OLS model forecasts Albemarle's return from earlier moves in
+three series, each chosen for a different job:
+
+- **S&P 500: a macroeconomic predictor.** It tracks the US stock market as a whole, so it
+  carries news about the wider economy.
+- **VIX: a volatility tracker.** It measures how much volatility investors expect in the
+  stock market over the next month.
+- **Copper futures: an alternative metals index.** There is no lithium tracker we could use,
+  so copper, another metal driven by electrification demand, stands in for it.
+
 Prices are adjusted for dividends, so they differ slightly from the quoted share price.
+
+:small[¹ The lines are only visible when the evaluation window is 350 days or more. The default window of 250 days starts in November 2025, after all of these shocks.]
 
 <!-- panel: what_we_learned -->
 ### What we learned
@@ -117,11 +130,11 @@ doesn't tell you whether it will be up or down, so there is no easy profit to tr
 
 **5. The number of days scored matters more than the horizon or the window.** At the default
 {base_days} days, GARCH's lead is significant in {base_sig} of {base_runs} settings (p between
-{base_p_min} and {base_p_max}). With fewer than {split_days} days it is significant in
-{short_sig} of {short_runs} settings, and with {split_days} days or more in {long_sig} of
+{base_p_min} and {base_p_max}). Between {base_days} and {split_days} days, it is significant in
+{short_sig} of {short_runs} settings, and with {split_days} days or more, it is significant in {long_sig} of
 {long_runs} (p between {long_p_min} and {long_p_max}). A small gap needs a long evaluation
-window before a test can tell it apart from luck, but even a long one is no guarantee: the
-misses from {split_days} days up are {long_misses}. So read any one window length alongside its
+window before a test can tell it apart from luck, but even a long one is no guarantee: GARCH's
+lead is still not significant in {long_misses}. So read any one window length alongside its
 neighbours, not on its own.
 
 **6. What we would do next.**

@@ -215,10 +215,12 @@ def learned_numbers(fit):
         "long_runs": len(long),
         "long_sig": int(significant[long.index].sum()),
         "long_p_min": p_range(long, "min"), "long_p_max": p_range(long, "max"),
-        # e.g. "4 of 4 at 850 days": where GARCH's lead is not significant from SPLIT_DAYS up
+        # e.g. "all 4 settings at 850 days" or "2 of 4 settings at 900 days": where
+        # GARCH's lead is not significant from SPLIT_DAYS up
         "long_misses": and_list(
-            f"{len(rows)} of {(long['days'] == days).sum()} at {days:,} days"
-            for days, rows in misses.groupby("days")) or "none",
+            f"{'all' if len(rows) == total else f'{len(rows)} of'} {total} settings at {days:,} days"
+            for days, rows in misses.groupby("days")
+            for total in [(long["days"] == days).sum()]) or "none",
     }
     if fit is not None:
         arch = fit["tests"].xs("ARCH", level=1)["p-value"]
