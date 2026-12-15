@@ -290,7 +290,8 @@ def read_panel(name):
 
 
 def text_panel(name, numbers=None):
-    """A card with one panel of dashboard_text.md.
+    """One panel of dashboard_text.md, folded up until it is clicked. The panel's
+    first line, its "### heading", is the label that stays visible.
     numbers: {placeholder: value}. Each {placeholder} in the text is replaced by
     its value; an unknown one is left as it is, so a typo shows on the page."""
     text = read_panel(name)
@@ -299,8 +300,9 @@ def text_panel(name, numbers=None):
     # Streamlit reads text between two $ signs as a formula: "$47 ... $308" would turn
     # into maths. The panels hold prices, not formulas, so every $ is a dollar sign.
     text = text.replace("$", r"\$")
-    with st.container(border=True, key=f"card_{name}"):
-        st.markdown(text)
+    heading, _, body = text.partition("\n")
+    with st.expander(f"**{heading.lstrip('# ')}**"):
+        st.markdown(body)
 
 
 def table(frame, formats=None, highlight=None, **kwargs):
@@ -484,11 +486,28 @@ else:
     mean_headline, mean_detail = race.verdict(mean_board, "RMSE")
     vol_headline, vol_detail = race.verdict(vol_board, "QLIKE")
 
-tab_data, tab_models, tab_results, tab_mean, tab_vol = st.tabs(
-    ["Data", "Models", "Results", "Return race", "Volatility race"])
+tab_overview, tab_data, tab_models, tab_results, tab_mean, tab_vol = st.tabs(
+    ["Overview", "Data", "Models", "Results", "Return race", "Volatility race"])
 
 # --------------------------------------------------------------------------
-# 6. Results
+# 6. Overview: why we chose Albemarle, and our conclusions
+# --------------------------------------------------------------------------
+with tab_overview:
+    text_panel("why_albemarle")
+
+    # The numbers in our conclusions are worked out from the saved runs
+    try:
+        first_fit = fit_models(h, n_eval)         # the same estimates as the Models tab
+    except (RuntimeError, ValueError):
+        first_fit = None
+    learned = learned_numbers(first_fit)
+    if learned:
+        text_panel("what_we_learned", learned)
+    else:                                         # no race has been saved yet
+        needs_run()
+
+# --------------------------------------------------------------------------
+# 7. Results
 # --------------------------------------------------------------------------
 with tab_results:
     c1, c2, c3, c4 = st.columns(4)
@@ -537,18 +556,10 @@ with tab_results:
              "grid_lengths", "More days to score make a real difference easier to detect. "
              + count_significant(grid_p))
 
-        # Our conclusions, with their numbers worked out from the saved runs
-        try:
-            first_fit = fit_models(h, n_eval)         # the same estimates as the Models tab
-        except (RuntimeError, ValueError):
-            first_fit = None
-        text_panel("what_we_learned", learned_numbers(first_fit))
-
 # --------------------------------------------------------------------------
-# 7. Data
+# 8. Data
 # --------------------------------------------------------------------------
 with tab_data:
-    text_panel("why_albemarle")
     st.subheader("What we are forecasting")
     st.markdown(f"Daily data from **{day(prices.index[0])}** to **{day(prices.index[-1])}** "
                 f"({len(returns):,} daily changes), from Yahoo Finance. We forecast "
@@ -611,7 +622,7 @@ with tab_data:
                   "so the next day's change spans the gap." if dropped_days else ""))
 
 # --------------------------------------------------------------------------
-# 8. Models
+# 9. Models
 # --------------------------------------------------------------------------
 with tab_models:
     st.markdown(f"The models as first estimated, on the {len(train)} days from "
@@ -628,9 +639,10 @@ with tab_models:
         st.header("OLS", divider="gray")
         left, right = st.columns(2)
         with left:
-            st.latex(rf"r_t = \beta_0 + \beta_1\,\mathrm{{SP500}}_{{t-{h}}} + "
-                     rf"\beta_2\,\mathrm{{Copper}}_{{t-{h}}} + "
-                     rf"\beta_3\,\Delta\mathrm{{VIX}}_{{t-{h}}} + \varepsilon_t")
+            # One predictor per line, so that it fits the column without a scroll bar
+            st.latex(rf"\begin{{aligned}} r_t = \beta_0 &+ \beta_1\,\mathrm{{S\&P500}}_{{t-{h}}} \\ "
+                     rf"&+ \beta_2\,\mathrm{{Copper}}_{{t-{h}}} \\ "
+                     rf"&+ \beta_3\,\Delta\mathrm{{VIX}}_{{t-{h}}} + \varepsilon_t \end{{aligned}}")
             st.markdown("- **S&P 500:** Albemarle rises and falls with the whole market.\n"
                         "- **Copper:** tracks the industrial and electrification demand that "
                         "also drives lithium.\n"
@@ -742,7 +754,7 @@ with tab_models:
                         "removes it, which is its job.")
 
 # --------------------------------------------------------------------------
-# 9. The two races
+# 10. The two races
 # --------------------------------------------------------------------------
 with tab_mean:
     if frame is None:

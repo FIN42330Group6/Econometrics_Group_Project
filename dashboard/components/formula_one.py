@@ -18,6 +18,7 @@ TEMPLATE = Path(__file__).resolve().parent / "race_animation.html"
 # ---- Styles for both looks
 COMMON = """
 .st-key-f1_switch { position: fixed; top: .6rem; right: 3.5rem; z-index: 1000000; width: auto !important; }
+.stApp .katex-display { overflow: visible; }
 .data-scroll { overflow-x: auto; }
 .data-table { width: 100%; border-collapse: collapse; font-size: .875rem; white-space: nowrap;
               font-variant-numeric: tabular-nums; color: var(--ink); }
@@ -36,7 +37,7 @@ FORMULA_ONE = """
            background: repeating-conic-gradient(#f5f5f7 0 25%, #15151e 0 50%) 0 0 / 12px 12px; }
 [data-testid="stMain"] h2 { font-style: italic; font-weight: 800; }
 [data-testid="stMain"] h3 { border-left: 5px solid #ff2d20; padding: 4px 0 4px 12px; margin-bottom: .6rem; }
-[class*="st-key-card_"] { background: #1f1f2a; }
+[class*="st-key-card_"], [data-testid="stExpander"] details { background: #1f1f2a; }
 [data-testid="stMetric"] { background: #1f1f2a; border-top: 3px solid #ff2d20 !important; }
 [data-testid="stCaptionContainer"] { opacity: 1; }
 [data-testid="stCaptionContainer"] p { color: #b9b9c4; }
@@ -67,7 +68,8 @@ LIGHT = """
 .stApp [data-testid="stRadio"] label:not(:has(input:checked)) > div:first-child { background: #ffffff; border: 1px solid #a5a5ad; }
 .stApp [data-testid="stRadio"] label:not(:has(input:checked)) > div:first-child > div { background: #ffffff; }
 .stApp [data-testid="stCheckbox"] label:not(:has(input:checked)) > div:first-child { background: #b4b4bd; }
-[class*="st-key-card_"], [data-testid="stMetric"] { border-color: #e2e4e8 !important; }
+[class*="st-key-card_"], [data-testid="stMetric"], [data-testid="stExpander"] details { border-color: #e2e4e8 !important; }
+.stApp [data-testid="stExpander"] summary { background: #f5f6f8; color: #191919; }
 .stApp [data-testid="stAlertContainer"] { border: 1px solid #e2e4e8; }
 """
 

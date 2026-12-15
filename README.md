@@ -164,9 +164,10 @@ and saved. If you ever see **"These settings haven't been run yet"**, click
 
 | Tab | What you'll find |
 |---|---|
+| **Overview** | Two panels, folded up until you click them: why we chose Albemarle, and what we learned from the races. |
 | **Data** | The four series as prices or daily changes, the distribution of each series, correlations, volatility clustering, descriptive statistics and the ADF stationarity tests. |
 | **Models** | Each model estimated on the first estimation window. **OLS**: coefficients with robust (HAC) standard errors and fitted against actual returns. **ARIMA**: ACF/PACF and the comparison of candidate orders by information criteria. **GARCH**: the estimated volatility and the comparison of candidate models. **Diagnostics**: autocorrelation of the errors and of the squared errors, and Q-Q plots. |
-| **Results** | The overview: how many days the models learn from and forecast, the headline result of each race, each model's lead over the naive forecast, and whether the horizon and the evaluation or estimation window change the conclusion. |
+| **Results** | The summary: how many days the models learn from and forecast, the headline result of each race, each model's lead over the naive forecast, and whether the horizon and the evaluation or estimation window change the conclusion. |
 | **Return race** | The scoreboard for the return forecasts (RMSE, MAE, ratios to the naive forecast, Diebold-Mariano test), an animated race showing which model is ahead over time, and forecasts against actual returns. |
 | **Volatility race** | The same for volatility: GARCH against the naive forecast, scored with RMSE and QLIKE. |
 
