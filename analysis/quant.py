@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import statsmodels.api as sm
 from arch import arch_model
 from statsmodels.tsa.arima.model import ARIMA
-from statsmodels.tsa.stattools import adfuller, acf
+from statsmodels.tsa.stattools import adfuller, acf, pacf
 from statsmodels.stats.stattools import jarque_bera, durbin_watson
 from statsmodels.stats.diagnostic import (
     acorr_ljungbox,
@@ -134,9 +134,13 @@ def select_garch(train, scale = 100):
 def model_analysis(train, horizon = 1, scale = 100):
     # ACF & PACF of returns
     returns_acf = acf(train[TARGET], nlags = 30)[1:]
-    squared_returns_acf = acf(train[TARGET]**2, nlags = 30)[1:]
-    shared_acf_limit = max(0.1, float(np.max(np.abs(
-        np.concatenate((returns_acf, squared_returns_acf))))) * 1.1)
+    returns_pacf = pacf(train[TARGET], nlags = 30, method = "ywm")[1:]
+    confidence_band = 1.96 / np.sqrt(len(train[TARGET]))
+    shared_acf_limit = max(
+        0.1,
+        float(np.max(np.abs(np.concatenate((returns_acf, returns_pacf))))),
+        confidence_band,
+    ) * 1.2
     plot_acf(train[TARGET], lags = 30, zero = False)
     plt.ylim(-shared_acf_limit, shared_acf_limit)
     plt.title("Albemarle Returns - ACF")
@@ -144,15 +148,15 @@ def model_analysis(train, horizon = 1, scale = 100):
     plt.ylabel("Autocorrelation")
     plt.savefig(os.path.join(CHART_DIR, f"ACF_h{horizon}.png"))
     plt.close()
-    plot_pacf(train[TARGET], lags = 30, method = "ywm")
+    plot_pacf(train[TARGET], lags = 30, method = "ywm", zero = False)
+    plt.ylim(-shared_acf_limit, shared_acf_limit)
     plt.title("Albemarle Returns - PACF")
     plt.xlabel("Lag (Trading Days)")
     plt.ylabel("Partial Autocorrelation")
     plt.savefig(os.path.join(CHART_DIR, f"PACF_h{horizon}.png"))
     plt.close()
     # ACF of squared returns
-    plot_acf(train[TARGET]**2, lags = 30, zero = False)
-    plt.ylim(-shared_acf_limit, shared_acf_limit)
+    plot_acf(train[TARGET]**2, lags = 30)
     plt.title("Albemarle Squared Returns - ACF")
     plt.xlabel("Lag (Trading Days)")
     plt.ylabel("Autocorrelation")
