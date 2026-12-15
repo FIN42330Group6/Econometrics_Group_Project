@@ -160,6 +160,7 @@ def model_analysis(train, horizon = 1, scale = 100):
     plt.title("Albemarle Squared Returns - ACF")
     plt.xlabel("Lag (Trading Days)")
     plt.ylabel("Autocorrelation")
+    plt.ylim(top=1.5)
     plt.savefig(os.path.join(CHART_DIR, f"Squared_ACF_h{horizon}.png"))
     plt.close()
     #OLS 
