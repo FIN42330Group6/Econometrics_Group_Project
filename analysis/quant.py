@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import statsmodels.api as sm
 from arch import arch_model
 from statsmodels.tsa.arima.model import ARIMA
-from statsmodels.tsa.stattools import adfuller
+from statsmodels.tsa.stattools import adfuller, acf
 from statsmodels.stats.stattools import jarque_bera, durbin_watson
 from statsmodels.stats.diagnostic import (
     acorr_ljungbox,
@@ -133,8 +133,12 @@ def select_garch(train, scale = 100):
 ## Model analysis and forecasting
 def model_analysis(train, horizon = 1, scale = 100):
     # ACF & PACF of returns
+    returns_acf = acf(train[TARGET], nlags = 30)
+    squared_returns_acf = acf(train[TARGET]**2, nlags = 30)
+    shared_acf_limit = max(0.1, float(np.max(np.abs(
+        np.concatenate((returns_acf, squared_returns_acf))))) * 1.1)
     plot_acf(train[TARGET], lags = 30)
-    plt.ylim(top = 1.05)
+    plt.ylim(-shared_acf_limit, shared_acf_limit)
     plt.title("Albemarle Returns - ACF")
     plt.xlabel("Lag (Trading Days)")
     plt.ylabel("Autocorrelation")
@@ -148,7 +152,7 @@ def model_analysis(train, horizon = 1, scale = 100):
     plt.close()
     # ACF of squared returns
     plot_acf(train[TARGET]**2, lags = 30)
-    plt.ylim(top = 1.05)
+    plt.ylim(-shared_acf_limit, shared_acf_limit)
     plt.title("Albemarle Squared Returns - ACF")
     plt.xlabel("Lag (Trading Days)")
     plt.ylabel("Autocorrelation")
