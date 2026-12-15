@@ -133,11 +133,11 @@ def select_garch(train, scale = 100):
 ## Model analysis and forecasting
 def model_analysis(train, horizon = 1, scale = 100):
     # ACF & PACF of returns
-    returns_acf = acf(train[TARGET], nlags = 30)
-    squared_returns_acf = acf(train[TARGET]**2, nlags = 30)
+    returns_acf = acf(train[TARGET], nlags = 30)[1:]
+    squared_returns_acf = acf(train[TARGET]**2, nlags = 30)[1:]
     shared_acf_limit = max(0.1, float(np.max(np.abs(
         np.concatenate((returns_acf, squared_returns_acf))))) * 1.1)
-    plot_acf(train[TARGET], lags = 30)
+    plot_acf(train[TARGET], lags = 30, zero = False)
     plt.ylim(-shared_acf_limit, shared_acf_limit)
     plt.title("Albemarle Returns - ACF")
     plt.xlabel("Lag (Trading Days)")
@@ -151,7 +151,7 @@ def model_analysis(train, horizon = 1, scale = 100):
     plt.savefig(os.path.join(CHART_DIR, f"PACF_h{horizon}.png"))
     plt.close()
     # ACF of squared returns
-    plot_acf(train[TARGET]**2, lags = 30)
+    plot_acf(train[TARGET]**2, lags = 30, zero = False)
     plt.ylim(-shared_acf_limit, shared_acf_limit)
     plt.title("Albemarle Squared Returns - ACF")
     plt.xlabel("Lag (Trading Days)")
