@@ -134,6 +134,7 @@ def select_garch(train, scale = 100):
 def model_analysis(train, horizon = 1, scale = 100):
     # ACF & PACF of returns
     plot_acf(train[TARGET], lags = 30)
+    plt.ylim(top = 1.05)
     plt.title("Albemarle Returns - ACF")
     plt.xlabel("Lag (Trading Days)")
     plt.ylabel("Autocorrelation")
@@ -147,6 +148,7 @@ def model_analysis(train, horizon = 1, scale = 100):
     plt.close()
     # ACF of squared returns
     plot_acf(train[TARGET]**2, lags = 30)
+    plt.ylim(top = 1.05)
     plt.title("Albemarle Squared Returns - ACF")
     plt.xlabel("Lag (Trading Days)")
     plt.ylabel("Autocorrelation")

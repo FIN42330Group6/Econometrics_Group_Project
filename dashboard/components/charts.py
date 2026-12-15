@@ -141,8 +141,7 @@ def autocorrelation(series, partial=False, lags=30, color=None):
                 hovertemplate="Lag %{x}: %{y:.3f}<extra></extra>")
     fig.add_hline(y=0, line=dict(color=AXIS, width=1))
     _style(fig, 260, legend=False, hover="closest")
-    fig.update_yaxes(range=[min(-0.1, float(values.min()) * 1.2),
-                            max(0.2, float(values.max()) * 1.2)])
+    fig.update_yaxes(range=[min(-0.1, float(values.min()) * 1.2), 1.05])
     fig.update_xaxes(title_text="Lag (trading days)")
     return fig
 
