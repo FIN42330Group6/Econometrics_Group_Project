@@ -460,9 +460,12 @@ horizon_text = "tomorrow" if h == 1 else f"{h} days ahead"
 # --------------------------------------------------------------------------
 # 5. Header, and the forecasts for these settings
 # --------------------------------------------------------------------------
-st.title("🏎️ The Forecasting Grand Prix")
-if f1:
-    st.html('<div class="chequer"></div>')
+# The title and the tabs stay on screen while the page scrolls (see formula_one.css)
+with st.container(key="frozen_title"):
+    st.title("🏎️ The Forecasting Grand Prix", anchor=False)
+    if f1:
+        st.html('<div class="chequer"></div>')
+st.html(formula_one.TAB_TO_TOP, unsafe_allow_javascript=True)
 st.markdown(f"Can econometric models forecast **{TARGET}**, the lithium producer, better than "
             "a naive guess? OLS, ARIMA and GARCH compete on days they have never seen.")
 

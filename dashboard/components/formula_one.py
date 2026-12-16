@@ -19,6 +19,24 @@ TEMPLATE = Path(__file__).resolve().parent / "race_animation.html"
 COMMON = """
 .st-key-f1_switch { position: fixed; top: .6rem; right: 3.5rem; z-index: 1000000; width: auto !important; }
 .stApp .katex-display { overflow: visible; }
+
+/* The title and the tabs stay at the top of the screen while the rest scrolls under them.
+   --title-top: where the title stops. --title-height: its height, where the tabs stop.
+   The title goes over Streamlit's header bar (z-index 999990) but under the theme switch
+   and the full-screen race (1000000). */
+:root { --title-top: 3.75rem; --title-size: clamp(1.2rem, 5vw, 1.75rem); }
+[data-testid="stMainBlockContainer"] { padding-top: 3.75rem; }
+div:has(> .st-key-frozen_title) { position: sticky; top: var(--title-top); z-index: 999991;
+                                  height: var(--title-height); background: var(--page); }
+.st-key-frozen_title { gap: 0; }
+.st-key-frozen_title [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+.stApp .st-key-frozen_title h1 { font-size: var(--title-size); line-height: 3.75rem; padding: 0; white-space: nowrap; }
+[data-testid="stTabs"] div:has(> [role="tablist"]) { position: sticky; z-index: 999989; background: var(--page);
+                                  top: calc(var(--title-top) + var(--title-height)); padding-top: .25rem; }
+[data-testid="stMain"] { scroll-padding-top: calc(var(--title-top) + var(--title-height) + 4rem); }
+/* With enough room beside the theme switch, the title moves up into the header bar */
+@media (min-width: 1200px) { :root { --title-top: 0rem; --title-size: 2.25rem; } }
+
 .data-scroll { overflow-x: auto; }
 .data-table { width: 100%; border-collapse: collapse; font-size: .875rem; white-space: nowrap;
               font-variant-numeric: tabular-nums; color: var(--ink); }
@@ -30,9 +48,10 @@ COMMON = """
 
 # ---- Formula 1 look
 FORMULA_ONE = """
-:root { --ink: #f5f5f7; --muted: #a9a9b4; --line: #343442; --pick: #3a1a20; }
+:root { --ink: #f5f5f7; --muted: #a9a9b4; --line: #343442; --pick: #3a1a20;
+        --page: #15151e; --title-height: 4.5rem; }
 [data-testid="stHeader"] { background: #15151e; }
-.stApp h1 { font-style: italic; font-weight: 800; padding-bottom: .5rem; }
+.stApp h1 { font-style: italic; font-weight: 800; }
 .chequer { height: 12px; border-radius: 3px;
            background: repeating-conic-gradient(#f5f5f7 0 25%, #15151e 0 50%) 0 0 / 12px 12px; }
 [data-testid="stMain"] h2 { font-style: italic; font-weight: 800; }
@@ -54,7 +73,8 @@ FORMULA_ONE = """
 
 # ---- Plain light look, when the switch is off
 LIGHT = """
-:root { --ink: #191919; --muted: #666666; --line: #e2e4e8; --pick: #e8f1fc; }
+:root { --ink: #191919; --muted: #666666; --line: #e2e4e8; --pick: #e8f1fc;
+        --page: #ffffff; --title-height: 3.75rem; }
 .stApp, [data-testid="stHeader"] { background: #ffffff; color: #191919; }
 [data-testid="stSidebar"], [data-testid="stSidebarContent"] { background: #f5f6f8; }
 .stApp :is(h1, h2, h3, p, li, strong, label, .katex, [data-testid="stMetricValue"]) { color: #191919; }
@@ -72,6 +92,16 @@ LIGHT = """
 .stApp [data-testid="stExpander"] summary { background: #f5f6f8; color: #191919; }
 .stApp [data-testid="stAlertContainer"] { border: 1px solid #e2e4e8; }
 """
+
+
+# The tabs can be clicked from far down a page, so a new tab starts at its top. The
+# listener is added once, however often the app reruns.
+TAB_TO_TOP = """<script>
+window.tabToTop ||= document.addEventListener("click", event => {
+  if (event.target.closest('[role="tab"]'))
+    document.querySelector('[data-testid="stMain"]').scrollTo({top: 0});
+}) || true;
+</script>"""
 
 
 def css(f1):
