@@ -14,6 +14,7 @@ evaluation window), so finished runs are kept as CSV files:
 To build the saved runs for the longer windows:  python dashboard/components/race.py
 """
 
+import ast
 import hashlib
 import sys
 from pathlib import Path
@@ -54,11 +55,30 @@ def samples(horizon, n_eval):
     return data, train, test
 
 
+# The parts of quant.py that only draw charts and print tests: the saved
+# forecasts never use them, so editing them must not discard the runs
+NOT_FORECASTING = {"model_analysis", "diagnostics"}
+
+
+def _model_code(source):
+    """The text of quant.py that can affect a forecast: everything except
+    NOT_FORECASTING, the 'if __name__' block and comments between functions."""
+    parts = []
+    for node in ast.parse(source).body:
+        if getattr(node, "name", None) in NOT_FORECASTING:
+            continue
+        if isinstance(node, ast.If) and "__name__" in ast.unparse(node.test):
+            continue
+        parts.append(ast.get_source_segment(source, node))
+    return "\n".join(parts)
+
+
 def _fingerprint():
     """Short code that changes when the models or the data change, so that a
-    saved run from an older version of quant.py is never shown by mistake."""
+    saved run from an older version of the models is never shown by mistake."""
     digest = hashlib.md5()
-    digest.update((ANALYSIS / "quant.py").read_bytes().replace(b"\r\n", b"\n"))
+    source = (ANALYSIS / "quant.py").read_text(encoding="utf-8")
+    digest.update(_model_code(source).encode())
     # Six decimals: rebuilding the CSV changes the returns by rounding noise only
     digest.update(quant.rets.to_csv(float_format="%.6f", lineterminator="\n").encode())
     return digest.hexdigest()[:8]
