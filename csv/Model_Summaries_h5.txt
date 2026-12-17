@@ -3,8 +3,8 @@
 Dep. Variable:         Albemarle Corp   R-squared:                       0.005
 Model:                            OLS   Adj. R-squared:                  0.001
 Method:                 Least Squares   F-statistic:                     1.201
-Date:                Tue, 15 Dec 2026   Prob (F-statistic):              0.308
-Time:                        19:55:48   Log-Likelihood:                -2004.5
+Date:                Thu, 17 Dec 2026   Prob (F-statistic):              0.308
+Time:                        03:21:37   Log-Likelihood:                -2004.5
 No. Observations:                 750   AIC:                             4017.
 Df Residuals:                     746   BIC:                             4036.
 Df Model:                           3                                         
@@ -30,8 +30,8 @@ Notes:
 ==============================================================================
 Dep. Variable:                      y   No. Observations:                  750
 Model:                          ARIMA   Log Likelihood               -2006.342
-Date:                Tue, 15 Dec 2026   AIC                           4016.683
-Time:                        19:55:48   BIC                           4025.924
+Date:                Thu, 17 Dec 2026   AIC                           4016.683
+Time:                        03:21:37   BIC                           4025.924
 Sample:                             0   HQIC                          4020.244
                                 - 750                                         
 Covariance Type:                  opg                                         
@@ -58,8 +58,8 @@ Vol Model:                            GARCH   Log-Likelihood:               -542
 Distribution:      Standardized Student's t   AIC:                           10853.1
 Method:                  Maximum Likelihood   BIC:                           10876.2
                                               No. Observations:                  750
-Date:                      Tue, Dec 15 2026   Df Residuals:                      749
-Time:                              19:55:48   Df Model:                            1
+Date:                      Thu, Dec 17 2026   Df Residuals:                      749
+Time:                              03:21:37   Df Model:                            1
                                Mean Model                               
 ========================================================================
                  coef    std err          t      P>|t|  95.0% Conf. Int.

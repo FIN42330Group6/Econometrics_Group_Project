@@ -95,7 +95,8 @@ def describe_data(prices, returns):
             "Mean": series.mean(), "Std dev": series.std(), "Min": series.min(),
             "Max": series.max(), "Skewness": skewness, "Kurtosis": kurt,
             "Jarque-Bera": jb, "JB p-value": jb_p}
-        for view, values, trend in (("Prices", prices[name], "ct"), ("Returns", series, "c")):
+        for view, values, trend in (("Prices", prices[name], "c" if name == "VIX" else "ct"),
+                                   ("Returns", series, "c")):
             test = adfuller(values, regression=trend, autolag="AIC")
             adf[view][name] = {
                 "ADF statistic": test[0], "5% critical value": test[4]["5%"],

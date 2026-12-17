@@ -105,7 +105,7 @@ for asset in ["Albemarle Corp", "S&P 500", "Copper Futures"]:
 print("\nAssets Stationarity")
 adf_summary = []                  # (asset, series, p-value, verdict) for the final summary
 for asset in names.values():
-    for label, series, reg in [("price", px[asset], "ct"),
+    for label, series, reg in [("price", px[asset], "c" if asset == "VIX" else "ct"),
                                ("return", rets[asset], "c")]:
         result = adfuller(series, regression=reg, autolag="AIC")
         print(f"\n{asset} {label} Stationarity")
