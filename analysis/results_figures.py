@@ -8,16 +8,18 @@ dashboard/components/race.py, so the figures show the same numbers as the app.
 Settings: 250 evaluation days, 1 day ahead, rolling window, zero-return and
 20-day benchmarks (the app's defaults).
 
-Run:  python results_figures.py
-This folder must sit next to the Econometrics_Group_Project folder.
+Run from the project folder:  python analysis/results_figures.py
+The figures are saved to the charts/ folder.
 """
 
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-REPO = HERE.parent / "Econometrics_Group_Project"
-sys.path.insert(0, str(REPO / "dashboard" / "components"))
+HERE = Path(__file__).resolve().parent          # analysis/
+REPO = HERE.parent                              # the project folder
+CHARTS = REPO / "charts"
+CHARTS.mkdir(exist_ok=True)
+sys.path.insert(0, str(REPO / "Dashboard" / "components"))
 
 import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
@@ -58,7 +60,7 @@ def end_labels(ax, ends, gap):
 
 
 def save(fig, name):
-    fig.savefig(HERE / f"{name}.png", dpi=300, facecolor="white", bbox_inches="tight", pad_inches=0.05)
+    fig.savefig(CHARTS / f"{name}.png", dpi=300, facecolor="white", bbox_inches="tight", pad_inches=0.05)
     plt.close(fig)
     print("saved", name)
 
