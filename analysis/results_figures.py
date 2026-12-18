@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent          # analysis/
 REPO = HERE.parent                              # the project folder
 CHARTS = REPO / "charts"
 CHARTS.mkdir(exist_ok=True)
-sys.path.insert(0, str(REPO / "Dashboard" / "components"))
+sys.path.insert(0, str(REPO / "dashboard" / "components"))
 
 import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
